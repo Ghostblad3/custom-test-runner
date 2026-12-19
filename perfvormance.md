@@ -10,6 +10,8 @@ The end-to-end numbers come from:
 pnpm benchmark:upstream --samples 1 --workers 2 --output BENCHMARKS.md
 ```
 
+The benchmark records wall time, CPU time, and peak RSS. It does not preload a JavaScript heap sampler: that preload changed Zod's V8 fast-properties assertion under the custom runner. The uninstrumented benchmark now passes all 2,898 Zod tests on both runners. Heap figures are omitted rather than collected with an intrusive probe.
+
 CPU attribution came from V8 CPU profiles generated for two representative workloads:
 
 - React Query: 449 tests in jsdom, with worker isolation and DOM setup.
@@ -138,9 +140,9 @@ This is worth keeping because it is a low-risk fast rejection path, but it shoul
 
 ## Findings from the refreshed benchmark
 
-- Custom-runner wall time was lower for React Query, Vue reactivity, Zustand, VueUse server, and VueUse unit in this single run.
-- Vite was slower for the custom runner; its small three-file workload is a suitable target for startup/worker reuse investigation.
-- Zod remains non-comparable because the heap probe triggers one result-shape-sensitive failure, while the uninstrumented 2,898-test run passes.
+- Custom-runner wall time was lower for Zustand, Zod, and VueUse server in this single run.
+- React Query, Vue reactivity, Vite, and VueUse unit were slower under the custom runner.
+- Zod is now comparable: both runners pass all 2,898 tests; the custom runner measured 1.20x faster in this single sample.
 - These are single samples and should not be used as stable performance estimates.
 
 ## Next experiments
@@ -148,5 +150,5 @@ This is worth keeping because it is a low-risk fast rejection path, but it shoul
 1. Add opt-in phase timings around Vite server creation, worker startup, setup files, collection, test execution, snapshot persistence, and teardown.
 2. Capture separate timing for first worker creation and reusable requests when `test.isolate` is false.
 3. Build an isolated-worker reuse prototype and compare both jsdom and Node suites.
-4. Add a transformed-module cache prototype and measure heap alongside wall time.
+4. Add a transformed-module cache prototype and investigate heap measurement that does not perturb test execution.
 5. Re-run at least five alternating Vitest/custom samples before updating performance conclusions.

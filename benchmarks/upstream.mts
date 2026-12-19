@@ -6,7 +6,6 @@ import { parseArgs } from 'node:util'
 
 const root = resolve(import.meta.dirname, '..')
 const cli = resolve(root, 'dist/cli.js')
-const probe = resolve(import.meta.dirname, 'heap-probe.cjs')
 const time = '/usr/bin/time'
 const compat = (name: string) => resolve(import.meta.dirname, `${name}.compat.mts`)
 const viteFiles = [
@@ -81,8 +80,6 @@ interface Sample {
   user: number
   system: number
   rssMiB: number
-  heapMiB: number
-  isolates: number
 }
 
 interface Workload extends Suite {
@@ -125,7 +122,6 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
   const log = `${prefix}.log`
   const report = `${prefix}.json`
   const metrics = `${prefix}.time`
-  const heap = `${prefix}.heap`
   const vitest = runner === 'vitest'
   const file = await open(log, 'w')
   let code: number
@@ -143,8 +139,7 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
           ...suite.env,
           CI: 'true', NO_COLOR: '1', LC_ALL: 'C',
           NODE_COMPILE_CACHE: `${prefix}.cache`,
-          NODE_OPTIONS: [process.env.NODE_OPTIONS, `--require ${JSON.stringify(probe)}`].filter(Boolean).join(' '),
-          CTR_BENCH_HEAP_FILE: heap,
+          NODE_OPTIONS: '',
         },
       })
       child.once('error', reject)
@@ -167,18 +162,11 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
   if (!timing || timing.length !== 4 || !timing.every(Number.isFinite)) {
     throw new Error(`Missing GNU time measurements for ${suite.id}/${runner}`)
   }
-  const isolates = new Set<string>()
-  let peak = 0
-  for (const [, isolate, bytes] of (await readFile(heap, 'utf8')).matchAll(/^(\d+:\d+) (\d+)$/gm)) {
-    isolates.add(isolate)
-    peak = Math.max(peak, Number(bytes))
-  }
-  if (!isolates.size) throw new Error(`No V8 heap measurements for ${suite.id}/${runner}`)
   const [wall, user, system, rssKiB] = timing
   const detail = result.detail ?? (code !== 0 ? output.trim().split('\n').slice(-5).join(' ') : undefined)
   return {
     runner, code, counts: result.counts, detail, wall, user, system,
-    rssMiB: rssKiB / 1024, heapMiB: peak / 1024 ** 2, isolates: isolates.size,
+    rssMiB: rssKiB / 1024,
   }
 }
 
@@ -211,10 +199,10 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
     '',
     'Wall time includes startup, collection, tests, and reporting. CPU is user + system time (see individual samples below).',
     'RSS is GNU time’s peak resident set size for the largest process, not the sum of simultaneous child processes. Worker threads share their process RSS.',
-    'Heap is the largest sampled **used V8 heap** of any single Node isolate (main process, worker thread, or child), not allocated capacity or total heap. The same 20 ms probe runs on both and can miss brief peaks.',
-    'Vitest writes JSON and the custom runner writes its usual text results to files. Counts are passed/failed/skipped/todo. Speedup is reported only when all runs pass with identical counts.',
+    'No JavaScript heap sampler or NODE_OPTIONS preload is used because preloading changes a V8-sensitive upstream test under the custom runner. Vitest writes JSON and the custom runner writes its usual text results to files.',
+    'Counts are passed/failed/skipped/todo. Speedup is reported only when all runs pass with identical counts.',
     '',
-    '| Suite | Revision | Vitest | Custom | Vitest wall (s) | Custom wall (s) | Vitest RSS / heap (MiB) | Custom RSS / heap (MiB) | Vitest / custom wall |',
+    '| Suite | Revision | Vitest | Custom | Vitest wall (s) | Custom wall (s) | Vitest RSS (MiB) | Custom RSS (MiB) | Vitest / custom wall |',
     '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
   ]
   for (const suite of workloads) {
@@ -223,7 +211,7 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
     const stockWall = median(stock.map((run) => run.wall))
     const customWall = median(custom.map((run) => run.wall))
     const count = (runs: Sample[]) => [...new Set(runs.map((run) => countsText(run.counts)))].join(', ')
-    const memory = (runs: Sample[]) => `${median(runs.map((run) => run.rssMiB)).toFixed(1)} / ${median(runs.map((run) => run.heapMiB)).toFixed(1)}`
+    const memory = (runs: Sample[]) => median(runs.map((run) => run.rssMiB)).toFixed(1)
     const comparable = matched(suite.runs)
     if (!comparable) mismatches.push(suite.id)
     else if (customWall < stockWall) faster.push(suite.id)
@@ -241,10 +229,10 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
   lines.push('', '## Individual samples', '')
   for (const suite of workloads) {
     lines.push(`### ${suite.id} (Vitest ${suite.version})`, '',
-      '| Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Used heap (MiB) | Isolates sampled | Counts | Exit |',
-      '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |')
+      '| Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |',
+      '| --- | ---: | ---: | ---: | ---: | ---: | ---: |')
     for (const run of suite.runs) {
-      lines.push(`| ${run.runner} | ${run.wall.toFixed(2)} | ${run.user.toFixed(2)} | ${run.system.toFixed(2)} | ${run.rssMiB.toFixed(1)} | ${run.heapMiB.toFixed(1)} | ${run.isolates} | ${countsText(run.counts)} | ${run.code} |`)
+      lines.push(`| ${run.runner} | ${run.wall.toFixed(2)} | ${run.user.toFixed(2)} | ${run.system.toFixed(2)} | ${run.rssMiB.toFixed(1)} | ${countsText(run.counts)} | ${run.code} |`)
     }
     const failures = [...new Set(suite.runs.flatMap((run) => run.code !== 0 && run.detail ? [`${run.runner}: ${run.detail}`] : []))]
     lines.push('', ...failures.map((failure) => `- ${failure.replaceAll('\n', ' ')}`), ...(failures.length ? [''] : []))
@@ -267,7 +255,7 @@ Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
     if (!suites.some((suite) => suite.id === id)) throw new Error(`Unknown workload: ${id}`)
   }
   const output = isAbsolute(values.output) ? values.output : resolve(root, values.output)
-  await Promise.all([access(cli), access(probe), access(time)])
+  await Promise.all([access(cli), access(time)])
   execFileSync(time, ['--version'], { stdio: 'pipe' })
   const git = (cwd: string, ...args: string[]) =>
     execFileSync('git', ['--no-pager', ...args], { cwd, encoding: 'utf8' }).trim()
@@ -292,7 +280,7 @@ Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
           console.log(`${suite.id}: ${runner} (${index + 1}/${samples})`)
           const run = await sample(suite, runner, index, workers, temp)
           suite.runs.push(run)
-          console.log(`  ${run.wall.toFixed(2)} s | RSS ${run.rssMiB.toFixed(1)} MiB | heap ${run.heapMiB.toFixed(1)} MiB | ${countsText(run.counts)} | exit ${run.code}`)
+          console.log(`  ${run.wall.toFixed(2)} s | RSS ${run.rssMiB.toFixed(1)} MiB | ${countsText(run.counts)} | exit ${run.code}`)
         }
       }
     }
