@@ -1,7 +1,7 @@
 # Upstream test-runner benchmarks
 
-Measured 2026-12-19T17:02:15.898Z with Node v26.15.0 on linux/x64 (12th Gen Intel(R) Core(TM) i5-12500H, 16 available logical CPUs).
-3 sample(s) per runner, max 2 workers; runners and workloads never overlap.
+Measured 2026-12-19T17:09:25.285Z with Node v26.15.0 on linux/x64 (12th Gen Intel(R) Core(TM) i5-12500H, 16 available logical CPUs).
+3 sample(s) per runner, max 4 workers; runners and workloads never overlap.
 Baseline uses each checkout’s installed Vitest. Starts alternate between runners across samples; each invocation gets a fresh Node compile-cache directory. OS caches are not cleared.
 
 Wall time includes startup, collection, tests, and reporting. CPU is user + system time (see individual samples below).
@@ -12,20 +12,20 @@ See the [bulk inline snapshot benchmarks](./perfvormance.md#bulk-inline-snapshot
 
 | Suite | Revision | Parity (Vitest vs custom) | Vitest wall (s) | Custom wall (s) | Vitest RSS (MiB) | Custom RSS (MiB) | Vitest / custom wall |
 | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| react-query | `40991b1` | 449/0/0/0 = 449/0/0/0 | 9.64 | 9.34 | 252.1 | 747.1 | 1.03x |
-| vue-reactivity | `c4718f1` | 487/0/4/0 = 487/0/4/0 | 2.07 | 1.98 | 412.8 | 465.3 | 1.05x |
-| zustand | `e76346b` | 289/0/0/0 = 289/0/0/0 | 3.41 | 3.43 | 181.8 | 493.5 | 0.99x |
-| zod | `e330964` | 2898/0/0/0 = 2898/0/0/0 | 28.12 | 19.27 | 467.9 | 994.4 | 1.46x |
-| vite | `e89f649` | 161/0/0/0 = 161/0/0/0 | 1.66 | 2.20 | 262.2 | 645.1 | 0.75x |
-| vueuse-server | `51bd204` | 2/0/0/0 = 2/0/0/0 | 0.61 | 0.76 | 183.7 | 249.0 | 0.80x |
-| vueuse-unit | `51bd204` | 964/0/1/1 = 964/0/1/1 | 42.81 | 39.34 | 260.9 | 688.0 | 1.09x |
+| react-query | `40991b1` | 449/0/0/0 = 449/0/0/0 | 6.89 | 7.23 | 252.7 | 1084.1 | 0.95x |
+| vue-reactivity | `c4718f1` | 487/0/4/0 = 487/0/4/0 | 1.76 | 1.71 | 487.1 | 518.2 | 1.03x |
+| zustand | `e76346b` | 289/0/0/0 = 289/0/0/0 | 2.64 | 2.71 | 176.6 | 658.9 | 0.97x |
+| zod | `e330964` | 2898/0/0/0 = 2898/0/0/0 | 18.62 | 13.41 | 451.5 | 1161.3 | 1.39x |
+| vite | `e89f649` | 161/0/0/0 = 161/0/0/0 | 1.72 | 2.18 | 265.4 | 616.0 | 0.79x |
+| vueuse-server | `51bd204` | 2/0/0/0 = 2/0/0/0 | 0.61 | 0.74 | 183.9 | 256.0 | 0.82x |
+| vueuse-unit | `51bd204` | 964/0/1/1 = 964/0/1/1 | 28.03 | 27.01 | 261.8 | 986.8 | 1.04x |
 
 Table values are medians. A ratio above 1x means the custom runner was faster for that workload.
 
 ## Findings
 
-- Lower custom runner wall time: react-query, vue-reactivity, zod, vueuse-unit.
-- Higher custom runner wall time: zustand, vite, vueuse-server.
+- Lower custom runner wall time: vue-reactivity, zod, vueuse-unit.
+- Higher custom runner wall time: react-query, zustand, vite, vueuse-server.
 
 ## Individual samples
 
@@ -33,75 +33,75 @@ Table values are medians. A ratio above 1x means the custom runner was faster fo
 
 | Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vitest | 9.38 | 22.76 | 4.01 | 250.3 | 449/0/0/0 | 0 |
-| custom | 9.26 | 23.81 | 2.37 | 730.4 | 449/0/0/0 | 0 |
-| custom | 9.34 | 23.83 | 2.55 | 754.0 | 449/0/0/0 | 0 |
-| vitest | 13.97 | 23.59 | 4.11 | 252.1 | 449/0/0/0 | 0 |
-| vitest | 9.64 | 23.53 | 4.14 | 254.1 | 449/0/0/0 | 0 |
-| custom | 9.59 | 24.93 | 2.14 | 747.1 | 449/0/0/0 | 0 |
+| vitest | 7.11 | 33.60 | 6.32 | 250.2 | 449/0/0/0 | 0 |
+| custom | 9.70 | 30.67 | 3.51 | 1084.1 | 449/0/0/0 | 0 |
+| custom | 6.83 | 30.74 | 3.36 | 1095.2 | 449/0/0/0 | 0 |
+| vitest | 6.89 | 32.98 | 5.58 | 252.7 | 449/0/0/0 | 0 |
+| vitest | 6.79 | 32.67 | 5.12 | 253.7 | 449/0/0/0 | 0 |
+| custom | 7.23 | 32.78 | 3.34 | 1081.8 | 449/0/0/0 | 0 |
 
 ### vue-reactivity (Vitest 4.1.12)
 
 | Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vitest | 2.07 | 4.19 | 0.76 | 420.5 | 487/0/4/0 | 0 |
-| custom | 1.98 | 3.58 | 0.63 | 465.3 | 487/0/4/0 | 0 |
-| custom | 1.95 | 3.57 | 0.62 | 452.1 | 487/0/4/0 | 0 |
-| vitest | 2.07 | 4.35 | 0.68 | 412.8 | 487/0/4/0 | 0 |
-| vitest | 1.92 | 4.09 | 0.58 | 405.5 | 487/0/4/0 | 0 |
-| custom | 4.90 | 3.80 | 0.41 | 468.2 | 487/0/4/0 | 0 |
+| vitest | 1.78 | 5.29 | 0.91 | 490.9 | 487/0/4/0 | 0 |
+| custom | 4.63 | 4.56 | 0.81 | 525.1 | 487/0/4/0 | 0 |
+| custom | 1.71 | 4.40 | 0.91 | 510.7 | 487/0/4/0 | 0 |
+| vitest | 1.59 | 4.90 | 0.88 | 487.1 | 487/0/4/0 | 0 |
+| vitest | 1.76 | 5.64 | 0.79 | 486.5 | 487/0/4/0 | 0 |
+| custom | 1.67 | 4.40 | 0.77 | 518.2 | 487/0/4/0 | 0 |
 
 ### zustand (Vitest 5.1.0)
 
 | Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vitest | 3.57 | 8.15 | 1.74 | 181.8 | 289/0/0/0 | 0 |
-| custom | 3.55 | 8.25 | 0.90 | 494.4 | 289/0/0/0 | 0 |
-| custom | 3.39 | 7.82 | 1.03 | 493.5 | 289/0/0/0 | 0 |
-| vitest | 3.41 | 8.28 | 1.31 | 181.5 | 289/0/0/0 | 0 |
-| vitest | 3.40 | 8.09 | 1.53 | 181.8 | 289/0/0/0 | 0 |
-| custom | 3.43 | 7.93 | 1.02 | 483.1 | 289/0/0/0 | 0 |
+| vitest | 2.76 | 11.42 | 2.94 | 168.2 | 289/0/0/0 | 0 |
+| custom | 2.71 | 10.34 | 1.65 | 658.9 | 289/0/0/0 | 0 |
+| custom | 2.71 | 10.37 | 1.61 | 641.3 | 289/0/0/0 | 0 |
+| vitest | 2.64 | 11.33 | 2.34 | 177.9 | 289/0/0/0 | 0 |
+| vitest | 2.64 | 11.01 | 2.79 | 176.6 | 289/0/0/0 | 0 |
+| custom | 2.72 | 10.28 | 1.69 | 670.8 | 289/0/0/0 | 0 |
 
 ### zod (Vitest 4.1.5)
 
 | Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vitest | 28.12 | 48.62 | 8.92 | 426.6 | 2898/0/0/0 | 0 |
-| custom | 22.31 | 39.00 | 4.80 | 944.1 | 2898/0/0/0 | 0 |
-| custom | 19.07 | 38.87 | 4.56 | 994.4 | 2898/0/0/0 | 0 |
-| vitest | 27.97 | 48.85 | 8.74 | 467.9 | 2898/0/0/0 | 0 |
-| vitest | 28.21 | 48.82 | 8.93 | 494.1 | 2898/0/0/0 | 0 |
-| custom | 19.27 | 38.06 | 5.18 | 1094.9 | 2898/0/0/0 | 0 |
+| vitest | 19.73 | 63.95 | 11.92 | 470.0 | 2898/0/0/0 | 0 |
+| custom | 13.40 | 50.04 | 6.57 | 1183.9 | 2898/0/0/0 | 0 |
+| custom | 16.27 | 49.56 | 6.98 | 1147.5 | 2898/0/0/0 | 0 |
+| vitest | 16.24 | 61.89 | 11.84 | 451.5 | 2898/0/0/0 | 0 |
+| vitest | 18.62 | 59.08 | 12.00 | 349.2 | 2898/0/0/0 | 0 |
+| custom | 13.41 | 49.97 | 6.89 | 1161.3 | 2898/0/0/0 | 0 |
 
 ### vite (Vitest 5.1.2)
 
 | Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vitest | 1.66 | 2.80 | 0.81 | 265.4 | 161/0/0/0 | 0 |
-| custom | 2.20 | 3.40 | 0.96 | 645.1 | 161/0/0/0 | 0 |
-| custom | 2.18 | 3.36 | 0.99 | 641.6 | 161/0/0/0 | 0 |
-| vitest | 4.47 | 2.76 | 0.71 | 262.2 | 161/0/0/0 | 0 |
-| vitest | 1.53 | 2.67 | 0.79 | 260.0 | 161/0/0/0 | 0 |
-| custom | 2.33 | 3.46 | 1.12 | 654.4 | 161/0/0/0 | 0 |
+| vitest | 1.73 | 3.54 | 1.13 | 265.4 | 161/0/0/0 | 0 |
+| custom | 2.21 | 3.96 | 1.06 | 616.0 | 161/0/0/0 | 0 |
+| custom | 2.17 | 3.90 | 0.96 | 605.3 | 161/0/0/0 | 0 |
+| vitest | 1.60 | 3.37 | 0.99 | 265.7 | 161/0/0/0 | 0 |
+| vitest | 1.72 | 3.65 | 1.13 | 254.6 | 161/0/0/0 | 0 |
+| custom | 2.18 | 3.91 | 1.00 | 618.1 | 161/0/0/0 | 0 |
 
 ### vueuse-server (Vitest 5.1.0)
 
 | Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vitest | 0.69 | 0.81 | 0.24 | 183.7 | 2/0/0/0 | 0 |
-| custom | 0.76 | 0.93 | 0.14 | 252.1 | 2/0/0/0 | 0 |
-| custom | 0.86 | 1.16 | 0.11 | 249.0 | 2/0/0/0 | 0 |
-| vitest | 0.61 | 0.75 | 0.21 | 173.6 | 2/0/0/0 | 0 |
-| vitest | 0.61 | 0.80 | 0.15 | 184.9 | 2/0/0/0 | 0 |
-| custom | 0.75 | 0.90 | 0.20 | 248.5 | 2/0/0/0 | 0 |
+| vitest | 0.61 | 0.74 | 0.23 | 182.4 | 2/0/0/0 | 0 |
+| custom | 0.72 | 0.89 | 0.13 | 256.1 | 2/0/0/0 | 0 |
+| custom | 0.76 | 0.94 | 0.14 | 249.5 | 2/0/0/0 | 0 |
+| vitest | 0.63 | 0.84 | 0.16 | 185.9 | 2/0/0/0 | 0 |
+| vitest | 0.60 | 0.78 | 0.18 | 183.9 | 2/0/0/0 | 0 |
+| custom | 0.74 | 0.93 | 0.13 | 256.0 | 2/0/0/0 | 0 |
 
 ### vueuse-unit (Vitest 5.1.0)
 
 | Runner | Wall (s) | User (s) | System (s) | RSS (MiB) | Counts | Exit |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| vitest | 42.81 | 86.85 | 17.72 | 260.9 | 964/0/1/1 | 0 |
-| custom | 39.74 | 83.69 | 9.19 | 676.6 | 964/0/1/1 | 0 |
-| custom | 39.34 | 83.92 | 8.21 | 688.0 | 964/0/1/1 | 0 |
-| vitest | 41.88 | 84.77 | 17.96 | 255.8 | 964/0/1/1 | 0 |
-| vitest | 46.20 | 88.81 | 17.76 | 260.9 | 964/0/1/1 | 0 |
-| custom | 39.01 | 83.16 | 8.37 | 693.8 | 964/0/1/1 | 0 |
+| vitest | 28.82 | 115.40 | 23.45 | 261.8 | 964/0/1/1 | 0 |
+| custom | 26.49 | 104.01 | 10.92 | 997.1 | 964/0/1/1 | 0 |
+| custom | 27.01 | 106.27 | 11.03 | 986.8 | 964/0/1/1 | 0 |
+| vitest | 28.03 | 112.37 | 23.27 | 262.7 | 964/0/1/1 | 0 |
+| vitest | 25.16 | 113.17 | 22.18 | 258.6 | 964/0/1/1 | 0 |
+| custom | 27.18 | 107.23 | 11.24 | 982.6 | 964/0/1/1 | 0 |

@@ -49,7 +49,7 @@ Medians of three before and five after samples, with two workers and a fresh Nod
 
 For a separate heap check, the same custom build ran the Vite workload three times per config with `node --trace-gc-nvp`, alternating the upstream config and the native-loading config. All 161 tests passed each time. Based on V8's `start_object_size` at each GC, the median largest observed heap in any one isolate fell from 107.7 MiB to 68.3 MiB (37%); in the parent isolate it fell from 107.7 MiB to 61.2 MiB. These are pre-GC heap observations, not a simultaneous sum across isolates or a Vitest heap comparison.
 
-The full matrix in [BENCHMARKS.md](./BENCHMARKS.md) was regenerated with three samples per runner and matching counts everywhere. The custom runner is faster on Zod (1.46x), VueUse unit (1.09x), Vue reactivity (1.05x) and React Query (1.03x), tied on Zustand (3.43 s vs 3.41 s), and slower on Vite (0.75x) and VueUse server (0.80x). Peak RSS is still 1.1x–3.6x Vitest's on every workload.
+The full matrix in [BENCHMARKS.md](./BENCHMARKS.md) is now measured with four workers (three samples per runner, matching counts everywhere). With two workers the custom runner led on Zod (1.46x), VueUse unit (1.09x), Vue reactivity (1.05x) and React Query (1.03x). With four workers it leads on Zod (1.39x), VueUse unit (1.04x) and Vue reactivity (1.03x), is slightly behind on React Query (0.95x) and Zustand (0.97x), and is slower on Vite (0.79x) and VueUse server (0.82x). Peak RSS is 1.1x–4.3x Vitest's on every workload and grows with the worker count (React Query 747 → 1,084 MiB, VueUse unit 688 → 987 MiB). The two-worker figures above and the follow-up Vite/VueUse server comparison were measured with two workers.
 
 A separate, uninstrumented Zod check passed all 2,898 tests on each runner: 23.61 s custom versus 30.95 s Vitest in one sample. It verifies parity, not a before/after speedup.
 
@@ -62,7 +62,7 @@ pnpm benchmark:upstream --suite vite --suite vueuse-server --samples 5 --workers
 The end-to-end numbers come from:
 
 ```sh
-pnpm benchmark:upstream --samples 1 --workers 2 --output BENCHMARKS.md
+pnpm benchmark:upstream --samples 3 --workers 4 --output BENCHMARKS.md
 ```
 
 The benchmark records wall time, CPU time, and peak RSS. It does not preload a JavaScript heap sampler: that preload changed Zod's V8 fast-properties assertion under the custom runner. The uninstrumented benchmark now passes all 2,898 Zod tests on both runners. Heap figures are omitted rather than collected with an intrusive probe.

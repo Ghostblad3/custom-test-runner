@@ -95,7 +95,7 @@ Run the upstream benchmark from this project after installing the locked depende
 
 ```sh
 pnpm benchmark:upstream
-pnpm benchmark:upstream --suite vite --suite vueuse-unit --samples 3 --workers 2 --output vite-vueuse.md
+pnpm benchmark:upstream --suite vite --suite vueuse-unit --samples 3 --workers 4 --output vite-vueuse.md
 ```
 
 The script requires Linux with GNU `time` at `/usr/bin/time`. It benchmarks each checkout's installed Vitest against this runner, with no overlapping suite invocations. By default it runs three samples per runner and writes [BENCHMARKS.md](./BENCHMARKS.md). The report includes wall time, CPU time, peak per-process RSS, checkout revisions, and test counts. It omits V8 heap sampling because the sampler changes the result of an upstream test. Mismatched counts or failures are reported without a speedup and cause a nonzero exit after the report is written. Use `--help` to list workload names.

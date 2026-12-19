@@ -62,7 +62,7 @@ const { values } = parseArgs({
   options: {
     suite: { type: 'string', multiple: true },
     samples: { type: 'string', default: '3' },
-    workers: { type: 'string', default: '2' },
+    workers: { type: 'string', default: '4' },
     output: { type: 'string', default: 'BENCHMARKS.md' },
     help: { type: 'boolean', short: 'h' },
   },
@@ -249,7 +249,7 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
 
 async function main() {
   if (values.help) {
-    console.log(`Usage: pnpm benchmark:upstream [--suite NAME] [--samples 3] [--workers 2] [--output BENCHMARKS.md]
+    console.log(`Usage: pnpm benchmark:upstream [--suite NAME] [--samples 3] [--workers 4] [--output BENCHMARKS.md]
 Repeat --suite to select multiple workloads in their standard serial order.
 Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
     return
