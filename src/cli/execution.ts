@@ -1,0 +1,112 @@
+import type { DevEnvironment, ViteDevServer } from 'vite'
+import type { Environment, TestConfig } from '../config.js'
+import type { TestResult } from '../runner.js'
+import { readFile } from 'node:fs/promises'
+import { basename, relative } from 'node:path'
+import { errorText, isEnvironment } from './config.js'
+import { createFileWorker } from './worker.js'
+
+interface ExecutionOptions {
+  root: string
+  workers: number
+  mode: Environment
+  test: TestConfig
+  setup: string[]
+  vitestAlias: boolean
+  isolate: boolean
+  update: boolean
+  name?: string
+  testTimeout: number
+  hookTimeout: number
+}
+
+/** Runs all test files with a bounded worker pool and closes the Vite server afterward. */
+export async function runTestFiles(
+  server: ViteDevServer,
+  files: string[],
+  options: ExecutionOptions,
+): Promise<TestResult[][]> {
+  const results: TestResult[][] = []
+  try {
+    const environment = server.environments.ssr
+    if (!environment) throw new Error('Vite SSR environment is required')
+    let next = 0
+    const pool = Array.from({ length: Math.min(options.workers, files.length) }, async () => {
+      let worker: ReturnType<typeof createFileWorker> | undefined
+
+      async function closeWorker(): Promise<void> {
+        const previous = worker
+        worker = undefined
+        await previous?.close()
+      }
+
+      try {
+        while (next < files.length) {
+          const index = next++
+          const file = files[index]
+          try {
+            const source = await readFile(file, 'utf8')
+            const override = source.match(
+              /^\s*(?:\/[/*]+|\*)\s*@(?:custom-test-runner|vitest)-environment[ \t]+([\w-]+)/m,
+            )?.[1]
+            if (override !== undefined && !isEnvironment(override))
+              throw new Error(`Unsupported test environment: ${override}`)
+            const fileEnvironment = override ?? options.mode
+            if (worker && worker.environment !== fileEnvironment) await closeWorker()
+            worker ??= createFileWorker(environment, createWorkerOptions(options, fileEnvironment))
+
+            const { results: fileResults, reusable } = await worker.run(file)
+            if (!reusable) await closeWorker()
+            results[index] = fileResults
+            if (!fileResults.length) throw new Error(`No tests collected in ${basename(file)}`)
+          } catch (error) {
+            results[index] = [{ name: 'file', status: 'failed', errors: [errorText(error)] }]
+            await closeWorker()
+          }
+        }
+      } finally {
+        await closeWorker()
+      }
+    })
+    await Promise.all(pool)
+    return results
+  } finally {
+    await server.close()
+  }
+}
+
+/** Converts CLI settings into the structured data expected by each worker. */
+function createWorkerOptions(options: ExecutionOptions, environment: Environment) {
+  return {
+    root: options.root,
+    environment,
+    environmentOptions: options.test.environmentOptions,
+    setup: options.setup,
+    globals: options.test.globals ?? false,
+    restoreMocks: options.test.restoreMocks ?? false,
+    clearMocks: options.test.clearMocks ?? false,
+    vitestAlias: options.vitestAlias,
+    isolate: options.isolate,
+    update: options.update,
+    name: options.name,
+    testTimeout: options.testTimeout,
+    hookTimeout: options.hookTimeout,
+  }
+}
+
+/** Writes per-test outcomes and sets the process exit code for failed tests. */
+export function reportResults(root: string, files: string[], results: TestResult[][]): void {
+  const counts = { passed: 0, failed: 0, skipped: 0, todo: 0 }
+  for (const [index, cases] of results.entries()) {
+    for (const result of cases) {
+      counts[result.status]++
+      const line = `${result.status} ${relative(root, files[index]).replaceAll('\\', '/')} > ${result.name}\n`
+      if (result.errors) process.stderr.write(`${line}${result.errors.join('\n')}\n`)
+      else process.stdout.write(line)
+    }
+  }
+  process.stdout.write(
+    `${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped, ${counts.todo} todo\n`,
+  )
+  if (counts.failed) process.exitCode = 1
+}

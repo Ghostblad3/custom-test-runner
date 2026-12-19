@@ -1,11 +1,8 @@
-import type { CallExpression, Expression, Node } from 'acorn'
 import type { FetchResult, ModuleEvaluator, ModuleRunnerTransport } from 'vite/module-runner'
 import type { ResolveMessage } from './protocol.js'
 import type { MockEntry } from './vi.js'
 import { builtinModules, createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
-import { parse } from 'acorn'
-import MagicString from 'magic-string'
 import {
   ESModulesEvaluator,
   ModuleRunner,
@@ -17,6 +14,7 @@ import {
 import { createCommonJsMocks } from './commonjs-mocks.js'
 import { findManualMock } from './manual-mocks.js'
 import { attachModuleMocks, automock } from './vi.js'
+import { rewriteHoists } from './modules/hoists.js'
 
 type Module = Record<string, unknown>
 type Resolve = (id: string, importer: string) => Promise<string>
@@ -25,121 +23,6 @@ type ActiveContext = {
 }
 
 const AsyncFunction: FunctionConstructor = Object.getPrototypeOf(async () => {}).constructor
-
-function isNamed(node: Node, name: string) {
-  return node.type === 'Identifier' && 'name' in node && node.name === name
-}
-
-function hoistCall(node?: Expression | null): CallExpression | undefined {
-  if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return
-  const { object, property } = node.callee
-  if (!['mock', 'unmock', 'hoisted'].some((name) => isNamed(property, name))) return
-  if (isNamed(object, 'vi') || isNamed(object, 'vitest')) return node
-  if (
-    object.type === 'MemberExpression' &&
-    (isNamed(object.property, 'vi') || isNamed(object.property, 'vitest')) &&
-    object.object.type === 'Identifier' &&
-    /^__vite_ssr_import_\d+__$/.test(object.object.name)
-  )
-    return node
-}
-
-function importCall(node?: Expression | null) {
-  if (
-    node?.type === 'AwaitExpression' &&
-    node.argument.type === 'CallExpression' &&
-    isNamed(node.argument.callee, ssrImportKey)
-  )
-    return node.argument
-}
-
-function rewriteHoists(code: string) {
-  const hasHoists = /\.(?:mock|unmock|hoisted)\s*\(/.test(code)
-  const hasTypedMocks = /\.(?:doMock|doUnmock)\s*\(\s*__vite_ssr_dynamic_import__/.test(code)
-  if (!hasHoists && !hasTypedMocks) return code
-  const ast = parse(code, { ecmaVersion: 'latest', sourceType: 'module' })
-  const source = new MagicString(code)
-  const apiImports: string[] = []
-  const hoists: string[] = []
-  const matches = new Map<Node, CallExpression[]>()
-  const bindingNames = new Set<string>()
-
-  function rewriteTarget(call: CallExpression) {
-    const first = call.arguments[0]
-    if (first?.type === 'CallExpression' && isNamed(first.callee, ssrDynamicImportKey)) {
-      const literal = first.arguments[0]
-      if (literal?.type !== 'Literal' || typeof literal.value !== 'string') {
-        throw new Error('Module mock import() requires a string literal')
-      }
-      source.overwrite(first.start, first.end, JSON.stringify(literal.value))
-    }
-  }
-
-  function rewriteDynamicMocks(node: unknown) {
-    if (!node || typeof node !== 'object') return
-    if (Array.isArray(node)) {
-      for (const item of node) rewriteDynamicMocks(item)
-      return
-    }
-    if (!('type' in node)) return
-    if (node.type === 'CallExpression') {
-      const call = node as CallExpression
-      if (
-        call.callee.type === 'MemberExpression' &&
-        (isNamed(call.callee.property, 'doMock') || isNamed(call.callee.property, 'doUnmock'))
-      )
-        rewriteTarget(call)
-    }
-    for (const child of Object.values(node)) rewriteDynamicMocks(child)
-  }
-  if (hasTypedMocks) rewriteDynamicMocks(ast)
-
-  for (const statement of ast.body) {
-    const candidates =
-      statement.type === 'ExpressionStatement'
-        ? [statement.expression]
-        : statement.type === 'VariableDeclaration'
-          ? statement.declarations.map((declaration) => declaration.init)
-          : []
-    const calls = candidates.map(hoistCall).filter((call) => call !== undefined)
-    if (calls.length) matches.set(statement, calls)
-    for (const call of calls) {
-      if (
-        call.callee.type === 'MemberExpression' &&
-        call.callee.object.type === 'MemberExpression' &&
-        call.callee.object.object.type === 'Identifier'
-      )
-        bindingNames.add(call.callee.object.object.name)
-    }
-  }
-  for (const statement of ast.body) {
-    const declarations = statement.type === 'VariableDeclaration' ? statement.declarations : []
-    const calls = matches.get(statement) ?? []
-    for (const call of calls) rewriteTarget(call)
-    const apiImport = declarations.some(
-      ({ id, init }) => id.type === 'Identifier' && bindingNames.has(id.name) && importCall(init),
-    )
-    if (apiImport || calls.length) {
-      const target = apiImport ? apiImports : hoists
-      target.push(source.slice(statement.start, statement.end))
-      source.overwrite(
-        statement.start,
-        statement.end,
-        code.slice(statement.start, statement.end).replace(/[^\r\n]/g, ' '),
-      )
-    }
-  }
-  if (!hoists.length) return source.toString()
-  const prefix = `${[...apiImports, ...hoists].join('\n')}\n`
-  return `${prefix}${source.toString()}`.replace(
-    /^(\/\/# sourceMappingURL=data:application\/json[^,]*,)([A-Za-z0-9+/=]+)$/m,
-    (_, head: string, data: string) => {
-      const map = JSON.parse(Buffer.from(data, 'base64').toString('utf8'))
-      map.mappings = ';'.repeat(prefix.split('\n').length - 1) + map.mappings
-      return head + Buffer.from(JSON.stringify(map)).toString('base64')
-    },
-  )
-}
 
 export function createModuleLoader(
   root: string,

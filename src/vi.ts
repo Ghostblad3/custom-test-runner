@@ -1,24 +1,21 @@
-import type { Clock } from '@sinonjs/fake-timers'
 import type { FunctionLike, Mock } from 'jest-mock'
-import { syncBuiltinESMExports } from 'node:module'
 import { types } from 'node:util'
-import { install, withGlobal } from '@sinonjs/fake-timers'
 import { ModuleMocker } from 'jest-mock'
 import { resetConditions, resolveBehavior, when } from './conditions.js'
+import { automock as createAutomock } from './vi/automock.js'
+import { waitForResult as pollResult, type WaitForOptions } from './vi/wait-for.js'
+import {
+  advanceFakeTime,
+  createTimerApi,
+  type FakeTimersOptions,
+} from './vi/timers.js'
+
+export type { WaitForOptions } from './vi/wait-for.js'
 
 type Module = Record<string, unknown>
 type ImportOriginal<T> = () => Promise<T>
 type Factory<T = Module> = (importOriginal: ImportOriginal<T>) => unknown
 type ModuleTarget<T> = string | Promise<T>
-type TimerOptions = NonNullable<Parameters<typeof install>[0]>
-type FakeMethod = NonNullable<TimerOptions['toFake']>[number]
-type FakeTimersOptions = TimerOptions & { toNotFake?: FakeMethod[]; fakeNodeBuiltins?: boolean }
-export interface WaitForOptions {
-  interval?: number
-  timeout?: number
-  message?: string
-}
-
 export interface MockEntry {
   factory?: Factory
   spy?: boolean
@@ -38,13 +35,6 @@ const settled = new WeakMap<object, { type: 'fulfilled' | 'rejected'; value: unk
 const tracked = new WeakMap<object, object>()
 const stubbedGlobals = new Map<object, Map<PropertyKey, PropertyDescriptor | undefined>>()
 const spyDescriptors = new Map<object, Map<PropertyKey, PropertyDescriptor>>()
-const realDate = Date
-const realSetTimeout = globalThis.setTimeout
-const realClearTimeout = globalThis.clearTimeout
-const realSetInterval = globalThis.setInterval
-const realClearInterval = globalThis.clearInterval
-let timers: ReturnType<typeof install> | undefined
-let timersPatchNodeBuiltins = false
 let moduleMocks: ModuleMocks | undefined
 
 function track<T extends FunctionLike>(mock: Mock<T>): Mock<T> {
@@ -150,60 +140,13 @@ function mocks() {
   return moduleMocks
 }
 
-function clock(): Clock {
-  if (!timers) throw new Error('Fake timers are not enabled. Call vi.useFakeTimers() first.')
-  return timers
-}
-
+/** Polls assertions and advances the runner's fake clock when requested. */
 export function waitForResult<T>(
   callback: () => T,
   options: WaitForOptions,
   advanceClock = true,
 ): Promise<Awaited<T>> {
-  const { interval = 50, timeout = 1000, message } = options
-  if (!Number.isFinite(interval) || interval < 0 || !Number.isFinite(timeout) || timeout < 0) {
-    throw new RangeError('Polling interval and timeout must be non-negative finite numbers')
-  }
-  let watchdog: ReturnType<typeof setTimeout>
-  let checks: ReturnType<typeof setInterval>
-  return new Promise<Awaited<T>>((resolve, reject) => {
-    let pending = false
-    let last: { error: unknown } | undefined
-    function check() {
-      try {
-        if (advanceClock) timers?.tick(interval)
-      } catch (error) {
-        reject(error)
-        return
-      }
-      if (pending) return
-      pending = true
-      try {
-        Promise.resolve(callback()).then(resolve, (error: unknown) => {
-          last = { error }
-          pending = false
-        })
-      } catch (error) {
-        last = { error }
-        pending = false
-      }
-    }
-    check()
-    watchdog = realSetTimeout(() => {
-      if (message === undefined && last) {
-        reject(last.error)
-        return
-      }
-      const detail = message && advanceClock && last?.error instanceof Error
-        ? `${message}: ${last.error.message}`
-        : message ?? `Callback did not succeed within ${timeout} ms`
-      reject(new Error(detail, { cause: last?.error }))
-    }, timeout)
-    checks = realSetInterval(check, interval)
-  }).finally(() => {
-    realClearTimeout(watchdog)
-    realClearInterval(checks)
-  })
+  return pollResult(callback, options, advanceClock, advanceFakeTime)
 }
 
 function specifier(input: ModuleTarget<unknown>): string {
@@ -225,79 +168,65 @@ function entry<T>(factory?: Factory<T> | { spy?: boolean }): MockEntry {
     : { spy: factory?.spy }
 }
 
+/** Creates a recursive mock using the same tracked mock factory as vi.fn(). */
 export function automock(module: unknown, spy: boolean) {
-  const seen = new WeakMap<object, unknown>()
-  function properties(from: object, to: object, skip: (key: PropertyKey) => boolean) {
-    for (const key of Reflect.ownKeys(from)) {
-      if (skip(key)) continue
-      const descriptor = Object.getOwnPropertyDescriptor(from, key)
-      if (!descriptor) continue
-      if ('value' in descriptor) descriptor.value = copy(descriptor.value)
-      else {
-        if (descriptor.get) descriptor.get = copy(descriptor.get) as () => unknown
-        if (descriptor.set) descriptor.set = copy(descriptor.set) as (value: unknown) => void
-      }
-      Object.defineProperty(to, key, descriptor)
-    }
-  }
-  function copy(value: unknown): unknown {
-    if ((typeof value !== 'object' || value === null) && typeof value !== 'function') return value
-    if (seen.has(value)) return seen.get(value)
-    if (typeof value === 'function') {
-      const mock: Mock<(...args: unknown[]) => unknown> = fn(
-        spy
-          ? function (this: unknown, ...args: unknown[]): unknown {
-              return this instanceof mock
-                ? Reflect.construct(value, args, mock)
-                : Reflect.apply(value, this, args)
-            }
-          : undefined,
-      ).mockName(value.name)
-      seen.set(value, mock)
-      if (value.prototype && typeof value.prototype === 'object') {
-        const prototype = Object.create(value.prototype)
-        seen.set(value.prototype, prototype)
-        const keys = new Set<PropertyKey>(['constructor'])
-        for (
-          let ancestor = value.prototype;
-          ancestor && ancestor !== Object.prototype;
-          ancestor = Object.getPrototypeOf(ancestor)
-        ) {
-          properties(ancestor, prototype, (key) => keys.has(key))
-          for (const key of Reflect.ownKeys(ancestor)) keys.add(key)
-        }
-        Object.defineProperty(prototype, 'constructor', {
-          value: mock,
-          configurable: true,
-          writable: true,
-        })
-        mock.prototype = prototype
-      }
-      for (
-        let ancestor = value;
-        ancestor && ancestor !== Function.prototype;
-        ancestor = Object.getPrototypeOf(ancestor)
-      ) {
-        properties(ancestor, mock, (key) => Object.hasOwn(mock, key))
-      }
-      return mock
-    }
-    if (Array.isArray(value)) return spy ? value : []
-    const tag = Object.prototype.toString.call(value)
-    if (tag !== '[object Object]' && tag !== '[object Module]') return value
-    const result = Object.create(Object.getPrototypeOf(value))
-    seen.set(value, result)
-    if (tag === '[object Module]') {
-      for (const [key, exported] of Object.entries(value)) Reflect.set(result, key, copy(exported))
-    } else properties(value, result, () => false)
-    return result
-  }
-  return copy(module)
+  return createAutomock(module, spy, fn)
 }
+
+const timerOperations = createTimerApi()
 
 export const vi = {
   fn,
   spyOn,
+  ...timerOperations,
+  useFakeTimers(options?: FakeTimersOptions) {
+    timerOperations.useFakeTimers(options)
+    return vi
+  },
+  useRealTimers() {
+    timerOperations.useRealTimers()
+    return vi
+  },
+  runAllTimers() {
+    timerOperations.runAllTimers()
+    return vi
+  },
+  async runAllTimersAsync() {
+    await timerOperations.runAllTimersAsync()
+    return vi
+  },
+  advanceTimersByTime(ms: number) {
+    timerOperations.advanceTimersByTime(ms)
+    return vi
+  },
+  async advanceTimersByTimeAsync(ms: number) {
+    await timerOperations.advanceTimersByTimeAsync(ms)
+    return vi
+  },
+  advanceTimersToNextTimer() {
+    timerOperations.advanceTimersToNextTimer()
+    return vi
+  },
+  async advanceTimersToNextTimerAsync() {
+    await timerOperations.advanceTimersToNextTimerAsync()
+    return vi
+  },
+  runOnlyPendingTimers() {
+    timerOperations.runOnlyPendingTimers()
+    return vi
+  },
+  async runOnlyPendingTimersAsync() {
+    await timerOperations.runOnlyPendingTimersAsync()
+    return vi
+  },
+  runAllTicks() {
+    timerOperations.runAllTicks()
+    return vi
+  },
+  clearAllTimers() {
+    timerOperations.clearAllTimers()
+    return vi
+  },
   waitFor<T>(callback: () => T, options: number | WaitForOptions = {}) {
     return waitForResult(callback, typeof options === 'number' ? { timeout: options } : options)
   },
@@ -371,82 +300,6 @@ export const vi = {
     return when(mock, options)
   },
   mocked: mocker.mocked.bind(mocker),
-  useFakeTimers(options?: FakeTimersOptions) {
-    if (!timers) {
-      const { toFake, toNotFake, fakeNodeBuiltins = false, now = realDate.now(), ...rest } =
-        options ?? {}
-      if (toFake && toNotFake) throw new TypeError('toFake and toNotFake cannot be used together')
-      const timerConfig = toFake
-        ? { ...rest, now, toFake }
-        : {
-            ...rest,
-            now,
-            toNotFake: [
-              ...new Set<FakeMethod>(['nextTick', 'queueMicrotask', ...(toNotFake ?? [])]),
-            ],
-          }
-      // Libraries like React can use node:timers to schedule work outside the fake clock.
-      const installTimers = fakeNodeBuiltins
-        ? install
-        : withGlobal(new Proxy(globalThis, {})).install
-      timers = installTimers(timerConfig)
-      timersPatchNodeBuiltins = fakeNodeBuiltins
-      if (timersPatchNodeBuiltins) syncBuiltinESMExports()
-    }
-    return vi
-  },
-  useRealTimers() {
-    timers?.uninstall()
-    timers = undefined
-    if (timersPatchNodeBuiltins) syncBuiltinESMExports()
-    timersPatchNodeBuiltins = false
-    return vi
-  },
-  isFakeTimers: () => timers !== undefined,
-  getRealSystemTime: () => realDate.now(),
-  getMockedSystemTime: () => (timers ? new realDate(timers.now) : null),
-  setSystemTime: (now: number | Date = realDate.now()) => clock().setSystemTime(now),
-  getTimerCount: () => clock().countTimers(),
-  runAllTimers: () => {
-    clock().runAll()
-    return vi
-  },
-  runAllTimersAsync: async () => {
-    await clock().runAllAsync()
-    return vi
-  },
-  advanceTimersByTime: (ms: number) => {
-    clock().tick(ms)
-    return vi
-  },
-  advanceTimersByTimeAsync: async (ms: number) => {
-    await clock().tickAsync(ms)
-    return vi
-  },
-  advanceTimersToNextTimer: () => {
-    clock().next()
-    return vi
-  },
-  advanceTimersToNextTimerAsync: async () => {
-    await clock().nextAsync()
-    return vi
-  },
-  runOnlyPendingTimers: () => {
-    clock().runToLast()
-    return vi
-  },
-  runOnlyPendingTimersAsync: async () => {
-    await clock().runToLastAsync()
-    return vi
-  },
-  runAllTicks: () => {
-    clock().runMicrotasks()
-    return vi
-  },
-  clearAllTimers: () => {
-    clock().reset()
-    return vi
-  },
   mock<T = Module>(path: ModuleTarget<T>, factory?: Factory<T> | { spy?: boolean }) {
     mocks().register(specifier(path), callerUrl(), entry(factory))
   },
