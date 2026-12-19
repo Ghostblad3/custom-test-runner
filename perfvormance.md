@@ -1,6 +1,28 @@
 # Performance investigation
 
-Measured 2026-12-19 after the hoist-detection fast path was added. The measurements use Node v26.15.0 on Linux/x64, with two test workers and the existing upstream compatibility configurations.
+Measured 2026-12-19 with Node v26.15.0 on Linux/x64. Upstream runs use two test workers and the existing compatibility configurations.
+
+## Bulk inline snapshot updates
+
+The updater used to visit the whole AST for each pending edit, repeatedly split source prefixes to find line and column offsets, and splice a new copy of the source for each replacement. It now indexes source lines once, visits the AST once, and assembles the updated file from the original source spans. It still picks the nearest call of the matching kind on the reported line. Conflicting or overlapping edits fail before writing the source file.
+
+In five alternating fresh-process samples updating 1,200 inline snapshots in one TypeScript file, the median update and output verification went from 18.06 s to 24.1 ms. The median largest observed JavaScript heap use went from 41.94 MiB to 8.81 MiB (79% lower), taking the largest pre-GC heap sample or ending `heapUsed` within each run. This is a bulk-update stress case, not a speedup for normal `run` workloads. No heap probe was added to the upstream benchmark.
+
+An end-to-end `run --update --maxWorkers=2` comparison used one TypeScript test with 400 calls to `expect(i).toMatchInlineSnapshot()`, one per line. The source and Node compile cache were reset for each run. Each runner passed the test and wrote all 400 expected values in all five samples. Run order rotated between the two builds and Vitest 5.1.2.
+
+| Runner | Median wall time (s) | Median peak per-process RSS (MiB) |
+| --- | ---: | ---: |
+| Custom, before | 1.25 | 225.2 |
+| Custom, after | 0.48 | 185.1 |
+| Vitest | 0.51 | 128.1 |
+
+The custom runner was faster in this bulk-update comparison, but still had higher per-process RSS than Vitest.
+
+## Upstream hotspots
+
+The unchanged runner's three-sample baseline was effectively tied with Vitest on React Query (12.08 s vs. 12.13 s), behind on Vite (3.37 s vs. 1.98 s) and behind on VueUse server (0.83 s vs. 0.70 s). All counts matched. Peak per-process RSS remained higher on each workload; it is not a JavaScript heap measurement and does not sum Vitest subprocesses.
+
+On the Vite workload, the parent profile was dominated by Vite's own SSR transform work, including AST conversion, tokenization, and native transforms. Worker self-time and allocation samples identified `runInlinedModule`; the profile also showed the runner transforming Vite's already-built Node bundle. An experiment that omitted inline maps from executable strings sped up a synthetic evaluator workload, but failed Zod's V8 fast-properties assertion and did not establish an upstream wall-time improvement. It was not kept. With only the snapshot change, both runners passed all 2,898 Zod tests (one sample: 26.20 s custom, 33.70 s Vitest). Avoiding unnecessary transforms of already-built dependencies is the next target; the React Query profile below points separately to repeated DOM and native dependency startup.
 
 ## Follow-up: module loading and Oxc
 
@@ -10,7 +32,7 @@ Measured 2026-12-19 after the hoist-detection fast path was added. The measureme
 - In five alternating before/after runs of the Zod workload with two workers and a fresh Node compile-cache directory for every run, both builds passed all 2,898 tests each time. Median wall time was essentially unchanged (23.16 s to 23.23 s); median total CPU time fell from 48.43 s to 46.40 s (4.2%). These results do not establish an end-to-end wall-time speedup.
 - Inline snapshot updates also use Oxc. The legacy external snapshot reader still uses Acorn: removing it caused Zod's V8 fast-properties assertion to fail, even though the affected test file did not have a legacy snapshot file.
 
-The original profiles and Vitest comparison below predate these changes. See [BENCHMARKS.md](./BENCHMARKS.md) for the latest upstream comparison.
+The original profiles and Vitest comparison below predate these changes. See [BENCHMARKS.md](./BENCHMARKS.md) for the full upstream matrix.
 
 ## Method
 

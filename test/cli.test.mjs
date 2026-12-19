@@ -650,7 +650,11 @@ test('writes snapshots only with update and validates persisted inline and exter
         expect({ answer: 42 }).toMatchSnapshot()
         /* ${String.fromCodePoint(0x1f680)} */ expect('inline').toMatchInlineSnapshot(); expect('updated').toMatchInlineSnapshot(\`old\`)
         expect('file value').toMatchFileSnapshot('./output.txt')
-        expect(() => { throw new Error('test error') }).toThrowErrorMatchingSnapshot()
+        const fail = () => { throw new Error('test error') }
+        expect(fail).toThrowErrorMatchingSnapshot()
+        expect(fail).toThrowErrorMatchingInlineSnapshot(); expect('next').toMatchInlineSnapshot()
+        expect({ count: 3 }).toMatchInlineSnapshot({ count: expect.any(Number) }, )
+        expect({ count: 4 }).toMatchInlineSnapshot({ count: expect.any(Number) })
       })
     `,
   })
@@ -659,8 +663,23 @@ test('writes snapshots only with update and validates persisted inline and exter
   const updated = await readFile(join(cwd, 'snapshot.test.tsx'), 'utf8')
   assert.ok(updated.includes(String.raw`expect('inline').toMatchInlineSnapshot("\"inline\"")`))
   assert.ok(updated.includes(String.raw`expect('updated').toMatchInlineSnapshot("\"updated\"")`))
+  assert.ok(updated.includes(String.raw`expect(fail).toThrowErrorMatchingInlineSnapshot("\"test error\""); expect('next').toMatchInlineSnapshot("\"next\"")`))
   assert.equal(await readFile(join(cwd, 'output.txt'), 'utf8'), 'file value')
   assert.match((await run()).stdout, /1 passed, 0 failed/)
+})
+
+test('rejects overlapping inline snapshot updates without writing the file', async (t) => {
+  const source = `
+    import { expect, test } from 'custom-test-runner'
+    test('nested snapshot argument', () => {
+      expect('outer').toMatchInlineSnapshot(\`old \${
+        expect('inner').toMatchInlineSnapshot()
+      }\`)
+    })
+  `
+  const { run, cwd } = await fixture(t, { 'overlap.test.ts': source })
+  await assert.rejects(run('-u'), { code: 1, stderr: /Overlapping inline snapshot edits/ })
+  assert.equal(await readFile(join(cwd, 'overlap.test.ts'), 'utf8'), source)
 })
 
 test('aliases Vitest imports in upstream tests and external setup dependencies only when enabled', async (t) => {

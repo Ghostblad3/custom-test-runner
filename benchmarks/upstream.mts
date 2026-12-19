@@ -200,17 +200,24 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
     'Wall time includes startup, collection, tests, and reporting. CPU is user + system time (see individual samples below).',
     'RSS is GNU time’s peak resident set size for the largest process, not the sum of simultaneous child processes. Worker threads share their process RSS.',
     'No JavaScript heap sampler or NODE_OPTIONS preload is used because preloading changes a V8-sensitive upstream test under the custom runner. Vitest writes JSON and the custom runner writes its usual text results to files.',
-    'Counts are passed/failed/skipped/todo. Speedup is reported only when all runs pass with identical counts.',
+    'Parity compares passed/failed/skipped/todo counts, with Vitest on the left and custom on the right. `vs` indicates missing counts or counts that vary between samples. Speedup is reported only when all runs pass with identical counts.',
+    'See the [bulk inline snapshot benchmarks](./perfvormance.md#bulk-inline-snapshot-updates) for update speed and JavaScript heap measurements.',
     '',
-    '| Suite | Revision | Vitest | Custom | Vitest wall (s) | Custom wall (s) | Vitest RSS (MiB) | Custom RSS (MiB) | Vitest / custom wall |',
-    '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| Suite | Revision | Parity (Vitest vs custom) | Vitest wall (s) | Custom wall (s) | Vitest RSS (MiB) | Custom RSS (MiB) | Vitest / custom wall |',
+    '| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |',
   ]
   for (const suite of workloads) {
     const stock = suite.runs.filter((run) => run.runner === 'vitest')
     const custom = suite.runs.filter((run) => run.runner === 'custom')
     const stockWall = median(stock.map((run) => run.wall))
     const customWall = median(custom.map((run) => run.wall))
-    const count = (runs: Sample[]) => [...new Set(runs.map((run) => countsText(run.counts)))].join(', ')
+    const count = (runs: Sample[]) => [...new Set(runs.map((run) => countsText(run.counts)))]
+    const stockCounts = count(stock)
+    const customCounts = count(custom)
+    const comparison = stockCounts.length !== 1 || customCounts.length !== 1
+      || stockCounts[0] === 'unavailable' || customCounts[0] === 'unavailable'
+      ? 'vs'
+      : stockCounts[0] === customCounts[0] ? '=' : '!='
     const memory = (runs: Sample[]) => median(runs.map((run) => run.rssMiB)).toFixed(1)
     const comparable = matched(suite.runs)
     if (!comparable) mismatches.push(suite.id)
@@ -218,7 +225,7 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
     else if (customWall > stockWall) slower.push(suite.id)
     else tied.push(suite.id)
     const ratio = comparable && customWall > 0 ? `${(stockWall / customWall).toFixed(2)}x` : 'not comparable'
-    lines.push(`| ${suite.id} | \`${suite.commit}\`${suite.dirty ? ' (dirty)' : ''} | ${count(stock)} | ${count(custom)} | ${stockWall.toFixed(2)} | ${customWall.toFixed(2)} | ${memory(stock)} | ${memory(custom)} | ${ratio} |`)
+    lines.push(`| ${suite.id} | \`${suite.commit}\`${suite.dirty ? ' (dirty)' : ''} | ${stockCounts.join(', ')} ${comparison} ${customCounts.join(', ')} | ${stockWall.toFixed(2)} | ${customWall.toFixed(2)} | ${memory(stock)} | ${memory(custom)} | ${ratio} |`)
   }
   lines.push('', 'Table values are medians. A ratio above 1x means the custom runner was faster for that workload.', '', '## Findings', '')
   if (faster.length) lines.push(`- Lower custom runner wall time: ${faster.join(', ')}.`)

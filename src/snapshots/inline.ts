@@ -1,6 +1,4 @@
 import { writeFile, readFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
 
 export interface InlineEdit {
   line: number
@@ -14,7 +12,14 @@ export interface InlineSnapshotState {
   inline: InlineEdit[]
 }
 
-/** Locates pending inline snapshot calls and applies their source edits from the end backward. */
+interface Candidate {
+  start: number
+  end: number
+  column: number
+  insert: boolean
+}
+
+/** Locates pending inline snapshot calls in a single AST walk. */
 export async function updateInline(state: InlineSnapshotState): Promise<void> {
   const source = await readFile(state.file, 'utf8')
   const { parseSync, Visitor } = await import('rolldown/utils')
@@ -27,35 +32,65 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
     const diagnostics = errors.map((error) => error.codeframe ?? error.message).join('\n')
     throw new SyntaxError(`Cannot parse module for inline snapshots: ${state.file}\n${diagnostics}`)
   }
-  const ast = parsed.program
+  const lines = [0]
+  for (let offset = source.indexOf('\n'); offset !== -1; offset = source.indexOf('\n', offset + 1)) {
+    lines.push(offset + 1)
+  }
+  const byMethod = new Map<string, Map<number, Candidate[]>>()
+  for (const { method, line } of state.inline) {
+    let locations = byMethod.get(method)
+    if (!locations) {
+      locations = new Map()
+      byMethod.set(method, locations)
+    }
+    if (!locations.has(line)) locations.set(line, [])
+  }
+  new Visitor({
+    CallExpression(node) {
+      const { callee, arguments: args } = node
+      if (node.optional || callee.type !== 'MemberExpression' || callee.optional) return
+      const { property } = callee
+      if (property.type !== 'Identifier') return
+      const locations = byMethod.get(property.name)
+      if (!locations) return
+      let line = 0
+      let end = lines.length
+      while (line + 1 < end) {
+        const middle = (line + end) >>> 1
+        if (lines[middle] <= property.start) line = middle
+        else end = middle
+      }
+      const candidates = locations.get(line + 1)
+      if (!candidates) return
+      const last = args.at(-1)
+      const replace = last?.type === 'TemplateLiteral' ||
+        (last?.type === 'Literal' && typeof last.value === 'string')
+      candidates.push({
+        start: replace ? last.start : node.end - 1,
+        end: replace ? last.end : node.end - 1,
+        column: property.start - lines[line] + 1,
+        insert: !replace && args.length > 0,
+      })
+    },
+  }).visit(parsed.program)
+
   const replacements = new Map<number, { end: number; text: string }>()
-
   for (const edit of state.inline) {
-    const candidates: { start: number; end: number; column: number; insert: boolean }[] = []
-    new Visitor({
-      CallExpression(node) {
-        const { callee, arguments: args } = node
-        if (node.optional || callee.type !== 'MemberExpression' || callee.optional) return
-        const { property } = callee
-        if (property.type !== 'Identifier' || property.name !== edit.method) return
-        const before = source.slice(0, property.start).split('\n')
-        if (before.length !== edit.line) return
-        const last = args.at(-1)
-        const replace = last?.type === 'TemplateLiteral' ||
-          (last?.type === 'Literal' && typeof last.value === 'string')
-        candidates.push({
-          start: replace ? last.start : node.end - 1,
-          end: replace ? last.end : node.end - 1,
-          column: before.at(-1)?.length ?? 0,
-          insert: !replace && args.length > 0,
-        })
-      },
-    }).visit(ast)
-
-    candidates.sort((a, b) => Math.abs(a.column + 1 - edit.column) - Math.abs(b.column + 1 - edit.column))
-    const best = candidates[0]
+    let best: Candidate | undefined
+    let distance = Infinity
+    for (const candidate of byMethod.get(edit.method)?.get(edit.line) ?? []) {
+      const delta = Math.abs(candidate.column - edit.column)
+      if (delta < distance) {
+        best = candidate
+        distance = delta
+      }
+    }
     if (!best) throw new Error(`Cannot update ${edit.method} at ${state.file}:${edit.line}:${edit.column}`)
-    const prefix = best.insert && !source.slice(0, best.start).trimEnd().endsWith(',') ? ', ' : ''
+    let previous = best.start - 1
+    if (best.insert) {
+      while (previous >= 0 && /\s/.test(source[previous])) previous--
+    }
+    const prefix = best.insert && source[previous] !== ',' ? ', ' : ''
     const text = prefix + JSON.stringify(edit.value)
     if (replacements.has(best.start) && replacements.get(best.start)?.text !== text) {
       throw new Error(`Conflicting inline snapshots at ${state.file}:${edit.line}`)
@@ -63,10 +98,14 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
     replacements.set(best.start, { end: best.end, text })
   }
 
-  // Reverse-order edits keep earlier AST offsets valid as the source string changes.
-  let result = source
-  for (const [start, { end, text }] of [...replacements].sort(([a], [b]) => b - a)) {
-    result = result.slice(0, start) + text + result.slice(end)
+  const parts: string[] = []
+  let offset = 0
+  for (const [start, { end, text }] of [...replacements].sort(([a], [b]) => a - b)) {
+    if (start < offset) throw new Error(`Overlapping inline snapshot edits in ${state.file}`)
+    parts.push(source.slice(offset, start), text)
+    offset = end
   }
+  parts.push(source.slice(offset))
+  const result = parts.join('')
   if (result !== source) await writeFile(state.file, result)
 }
