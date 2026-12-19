@@ -1,0 +1,142 @@
+import type { MockEntry } from './vi.js'
+import { randomUUID } from 'node:crypto'
+import { createRequire, isBuiltin, registerHooks } from 'node:module'
+import { resolve } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { types } from 'node:util'
+import { findManualMock } from './manual-mocks.js'
+import { automock } from './vi.js'
+
+const factoryKey = 'custom-test-runner.require-mock'
+const factorySymbol = Symbol.for(factoryKey)
+const runtime = createRequire(import.meta.url)
+
+function asUrl(id: string) {
+  return isBuiltin(id) ? `node:${id.replace(/^node:/, '')}` : pathToFileURL(id).href
+}
+
+interface Rule {
+  path: string
+  id: string
+  original: string
+  entry: MockEntry
+  registration: string
+}
+
+export function createCommonJsMocks(root: string) {
+  const rules = new Map<string, Rule>()
+  const virtual = new Map<string, Rule>()
+  const bypass = new Set<string>()
+  let hook: ReturnType<typeof registerHooks> | undefined
+  let namespace: string | undefined
+  let next = 0
+  let resolving = false
+
+  function resolveOriginal(require: NodeJS.Require, id: string) {
+    resolving = true
+    try {
+      return require.resolve(id)
+    } finally {
+      resolving = false
+    }
+  }
+
+  function actual(id: string, importer: string): unknown {
+    const require = createRequire(importer)
+    const path = resolveOriginal(require, id)
+    const url = asUrl(path)
+    const rule = rules.get(url)
+    if (!rule) return require(path)
+    const cached = runtime.cache[rule.path]
+    delete runtime.cache[rule.path]
+    bypass.add(url)
+    try {
+      return require(path)
+    } finally {
+      bypass.delete(url)
+      delete runtime.cache[path]
+      if (cached) runtime.cache[rule.path] = cached
+    }
+  }
+
+  function evaluate(url: string) {
+    const rule = virtual.get(url)
+    if (!rule) throw new Error(`Unknown CommonJS mock: ${url}`)
+    const { entry, original, registration } = rule
+    const loadOriginal = () => actual(original, registration)
+    if (entry.factory) {
+      const result = entry.factory(() => {
+        throw new Error('Use vi.requireActual() inside a CommonJS mock factory')
+      })
+      if (types.isPromise(result)) {
+        result.catch(() => {})
+        throw new TypeError(
+          'CommonJS mock factories must be synchronous; use import() for async factories',
+        )
+      }
+      return result
+    }
+    const manual = !entry.spy && findManualMock(root, rule.id, original, true)
+    return manual
+      ? createRequire(registration)(manual)
+      : automock(loadOriginal(), entry.spy ?? false)
+  }
+
+  function install() {
+    if (hook) return
+    Object.defineProperty(globalThis, factorySymbol, { configurable: true, value: evaluate })
+    hook = registerHooks({
+      resolve(specifier, context, nextResolve) {
+        const result = nextResolve(specifier, context)
+        if (resolving || !context.conditions.includes('require') || bypass.has(result.url))
+          return result
+        const rule = rules.get(result.url)
+        if (!rule) return result
+        return { url: pathToFileURL(rule.path).href, format: 'commonjs', shortCircuit: true }
+      },
+      load(url, context, nextLoad) {
+        if (!virtual.has(url)) return nextLoad(url, context)
+        return {
+          format: 'commonjs',
+          shortCircuit: true,
+          source: `module.exports = globalThis[Symbol.for(${JSON.stringify(factoryKey)})](${JSON.stringify(url)})`,
+        }
+      },
+    })
+  }
+
+  return {
+    register(id: string, importer: string, entry?: MockEntry) {
+      const require = createRequire(importer)
+      let original: string
+      try {
+        original = resolveOriginal(require, id)
+      } catch (error) {
+        // Vite can resolve inputs (such as aliases) that Node's require() cannot.
+        if (error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND') return
+        throw error
+      }
+      const url = asUrl(original)
+      const previous = rules.get(url)
+      if (previous) {
+        delete runtime.cache[previous.path]
+        virtual.delete(pathToFileURL(previous.path).href)
+        rules.delete(url)
+      }
+      if (!entry) return
+      if (url.startsWith('file://')) delete runtime.cache[fileURLToPath(url)]
+      namespace ??= randomUUID()
+      const path = resolve(root, `.custom-test-runner-mock-${namespace}-${++next}.cjs`)
+      const rule = { path, id, original, registration: importer, entry }
+      rules.set(url, rule)
+      virtual.set(pathToFileURL(path).href, rule)
+      install()
+    },
+    actual,
+    close() {
+      for (const rule of rules.values()) delete runtime.cache[rule.path]
+      hook?.deregister()
+      if (hook) Reflect.deleteProperty(globalThis, factorySymbol)
+    },
+  }
+}

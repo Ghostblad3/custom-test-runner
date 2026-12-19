@@ -1,0 +1,798 @@
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+const root = fileURLToPath(new URL('../', import.meta.url))
+const cli = join(root, 'dist', 'cli.js')
+
+async function fixture(t, files) {
+  const cwd = await mkdtemp(join(root, '.fixture-'))
+  t.after(() => rm(cwd, { force: true, recursive: true }))
+  for (const [file, contents] of Object.entries(files)) {
+    const path = join(cwd, file)
+    await mkdir(dirname(path), { recursive: true })
+    await writeFile(path, contents)
+  }
+  const runWithEnv = (env, ...args) =>
+    exec(process.execPath, [cli, 'run', ...args], {
+      cwd,
+      env: { ...process.env, NO_COLOR: '1', ...env },
+    })
+  return { cwd, run: (...args) => runWithEnv({}, ...args), runWithEnv }
+}
+
+test('polls thrown errors and pending promises with real and fake timers', async (t) => {
+  const { run } = await fixture(t, {
+    'wait.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      test('retries rejections and returns even a falsy value', async () => {
+        let attempts = 0
+        const result = await vi.waitFor(async () => {
+          if (++attempts < 3) throw new Error('not ready')
+          return false
+        }, { interval: 1 })
+        expect(result).toBe(false)
+        const reason = new Error('still not ready')
+        await expect(vi.waitFor(() => { throw reason }, 10)).rejects.toBe(reason)
+        await expect(vi.waitFor(() => new Promise(() => {}), 10)).rejects.toThrow('10 ms')
+      })
+      test('advances fake timers even while the callback is pending', async () => {
+        vi.useFakeTimers()
+        try {
+          const callback = vi.fn(() => new Promise(resolve => setTimeout(resolve, 20, 'ready')))
+          await expect(vi.waitFor(callback, { interval: 5 })).resolves.toBe('ready')
+          expect(callback).toHaveBeenCalledTimes(1)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+    `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /2 passed, 0 failed/)
+})
+
+test('passes intact rows and test context to .for and resets per-attempt state', async (t) => {
+  const { cwd, run } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { test: { clearMocks: true } }`,
+    'attempts.test.ts': `
+      import { afterAll, afterEach, beforeEach, expect, it, vi } from 'custom-test-runner'
+      const seen = []
+      const spy = vi.fn(() => 'implementation')
+      beforeEach(() => {
+        expect(spy).not.toHaveBeenCalled()
+        expect(spy()).toBe('implementation')
+      })
+      afterEach(() => seen.push('after'))
+      let attempts = 0
+      it('retries', { retry: 1 }, ({ onTestFinished }) => {
+        ++attempts
+        expect.assertions(4)
+        onTestFinished(() => seen.push('cleanup'))
+        expect(attempts).toMatchSnapshot()
+        expect(attempts).toBe(2)
+      })
+      it.for([[1, 2]])('row %#', (row, { onTestFinished }) => {
+        expect(row).toEqual([1, 2])
+        onTestFinished(() => seen.push('row cleanup'))
+      })
+      it.for([{ name: 'object' }])('$name', (row) => {
+        expect(row).haveOwnProperty('name')
+      })
+      afterAll(() => expect(seen).toEqual([
+        'after', 'cleanup', 'after', 'cleanup', 'after', 'row cleanup', 'after',
+      ]))
+    `,
+  })
+  const { stdout, stderr } = await run('-u')
+  assert.equal(stderr, '')
+  assert.match(stdout, /passed attempts.test.ts > row 0/)
+  assert.match(stdout, /passed attempts.test.ts > object/)
+  assert.match(stdout, /3 passed, 0 failed/)
+  assert.deepEqual(JSON.parse(await readFile(join(cwd, '__snapshots__/attempts.test.ts.snap'), 'utf8')), {
+    'retries 1': '2',
+  })
+})
+
+test('shares fetch constructors with Node without breaking abortable DOM listeners', async (t) => {
+  const { run } = await fixture(t, {
+    'headers.test.ts': `
+      // @vitest-environment jsdom
+      import { expect, test } from 'vitest'
+      test('recognizes native response headers and uses signals in both APIs', () => {
+        const headers = new Response(null, { headers: { authorization: 'test' } }).headers
+        expect(headers).toBeInstanceOf(window.Headers)
+        expect(Object.fromEntries(headers)).toEqual({ authorization: 'test' })
+        const controller = new AbortController()
+        const request = new Request('http://localhost/', { signal: controller.signal })
+        const element = document.createElement('button')
+        let calls = 0
+        element.addEventListener('click', () => calls++, { signal: controller.signal })
+        element.click()
+        controller.abort('done')
+        element.click()
+        expect(calls).toBe(1)
+        expect(request.signal.reason).toBe('done')
+      })
+    `,
+  })
+  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
+})
+
+test('reads static Vitest snapshots, preserves their format on update, and rejects expressions', async (t) => {
+  const header = '// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\n'
+  const snapshot = '__snapshots__/external.test.ts.snap'
+  const original = header + 'exports[`legacy > value 1`] = `\n{\n  "named": [Function],\n}\n`;\n'
+  const { cwd, run } = await fixture(t, {
+    'external.test.ts': `
+      import { expect, test } from 'vitest'
+      test('legacy', () => expect({ named() {} }).toMatchSnapshot('value'))
+    `,
+    [snapshot]: original,
+  })
+  const path = join(cwd, snapshot)
+  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
+  assert.equal(await readFile(path, 'utf8'), original)
+  await writeFile(path, original.replace('[Function]', 'old value'))
+  await run('--vitest-alias', '-u')
+  assert.ok((await readFile(path, 'utf8')).startsWith(header))
+  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
+  await writeFile(path, header + 'exports[`legacy > value 1`] = `\${process.exit(0)}`;\n')
+  await assert.rejects(run('--vitest-alias'), (error) =>
+    error.code === 1 && /Unsupported snapshot entry/.test(error.stderr),
+  )
+})
+
+test('uses native CommonJS interop for generated ESM bundles imported by file URL', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { ssr: { noExternal: true } }`,
+    'import.test.ts': `
+      import { expect, test } from 'vitest'
+      test('native file URL', async () => {
+        const url = new URL('./generated.mjs', import.meta.url)
+        expect((await import(url.href)).default).toBe('native')
+      })
+    `,
+    'generated.mjs': `import cjs from 'fixture-cjs'; export default cjs.value`,
+    'node_modules/fixture-cjs/package.json': '{"main":"index.js"}',
+    'node_modules/fixture-cjs/index.js': `module.exports = { value: 'native' }`,
+  })
+  const { stdout } = await run('--vitest-alias')
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
+test('collects nested asynchronous suites after the test module initializes', async (t) => {
+  const { run } = await fixture(t, {
+    'suites.test.ts': `
+      import { describe, expect, test } from 'custom-test-runner'
+      describe('outer', async () => {
+        await Promise.resolve()
+        describe('inner', () => {
+          for (const value of values) test(value, () => expect(value).toBe('registered'))
+        })
+      })
+      const values = ['registered']
+    `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /passed suites\.test\.ts > outer > inner > registered/)
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
+test('supports Vitest spy aliases, inline snapshot formatting, and node export conditions', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `
+      export default {
+        ssr: { resolve: { conditions: ['custom'], externalConditions: ['custom'] } },
+        test: { vitestAlias: true },
+      }
+    `,
+    'node_modules/node-export/package.json': '{"type":"module","exports":{"node":"./index.js"}}',
+    'node_modules/node-export/index.js': `export default 'node'`,
+    'compat.test.ts': `
+      import { expect, test, vi } from 'vitest'
+      import target from 'node-export'
+      test('matches Vitest snapshot formatting and aliases', () => {
+        const spy = vi.fn()
+        expect(spy).not.toBeCalled()
+        spy(target)
+        expect(spy).toBeCalled()
+        expect(spy).toBeCalledWith('node')
+        expect(function named() {}).toMatchInlineSnapshot('[Function]')
+        expect('"quoted"').toMatchInlineSnapshot(${JSON.stringify('""quoted""')})
+        expect(/a+b/).toMatchInlineSnapshot(${JSON.stringify('/a\\+b/')})
+        expect(() => { throw new Error('test error') }).toThrowErrorMatchingInlineSnapshot('[Error: test error]')
+      })
+    `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
+test('shares the environment and dependency cache only with test.isolate disabled', async (t) => {
+  const { runWithEnv } = await fixture(t, {
+    'shared.config.ts': `export default {
+      test: { isolate: false, environment: 'jsdom', setupFiles: ['./setup.ts', './setup.cjs'] },
+    }`,
+    'isolated.config.ts': `
+      import base from './shared.config.ts'
+      export default { test: { ...base.test, isolate: true } }
+    `,
+    'dep.ts': `export const counter = { value: 0 }`,
+    'setup.ts': `
+      import { beforeEach } from 'custom-test-runner'
+      globalThis.setupCount = (globalThis.setupCount ?? 0) + 1
+      beforeEach(() => { globalThis.hookCount = (globalThis.hookCount ?? 0) + 1 })
+    `,
+    'setup.cjs': `globalThis.cjsSetupCount = (globalThis.cjsSetupCount ?? 0) + 1`,
+    'a.test.ts': `
+      import { threadId } from 'node:worker_threads'
+      import { expect, test } from 'custom-test-runner'
+      import { counter } from './dep'
+      test('writes shared state', () => {
+        expect(globalThis.setupCount).toBe(1)
+        expect(globalThis.cjsSetupCount).toBe(1)
+        globalThis.firstThread = threadId
+        document.body.textContent = 'from first file'
+        counter.value++
+      })
+    `,
+    'b.test.ts': `
+      import { threadId } from 'node:worker_threads'
+      import { expect, test } from 'custom-test-runner'
+      import { counter } from './dep'
+      test('observes state with exactly one hook for this file', () => {
+        const shared = process.env.SHARED === 'yes'
+        expect(globalThis.firstThread === threadId).toBe(shared)
+        expect(document.body.textContent).toBe(shared ? 'from first file' : '')
+        expect(counter.value).toBe(shared ? 1 : 0)
+        const count = shared ? 2 : 1
+        expect(globalThis.setupCount).toBe(count)
+        expect(globalThis.cjsSetupCount).toBe(count)
+        expect(globalThis.hookCount).toBe(count)
+      })
+    `,
+    'c.test.ts': `
+      // @vitest-environment node
+      import { expect, test } from 'custom-test-runner'
+      test('does not reuse a worker with a different environment', () => {
+        expect(typeof document).toBe('undefined')
+        expect(globalThis.setupCount).toBe(1)
+      })
+    `,
+  })
+  for (const [config, shared] of [['shared.config.ts', 'yes'], ['isolated.config.ts', 'no']]) {
+    const { stdout, stderr } = await runWithEnv({ SHARED: shared }, '--maxWorkers', '1', '--config', config)
+    assert.equal(stderr, '')
+    assert.match(stdout, /3 passed, 0 failed/)
+  }
+})
+
+test('spies on live re-exports and restores them before the next test', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { test: { restoreMocks: true } }`,
+    'source.ts': `export const message = () => 'original'`,
+    'barrel.ts': `export * from './source'`,
+    'consumer.ts': `import { message } from './barrel'; export const read = () => message()`,
+    'spy.test.ts': `
+      import { beforeEach, expect, test, vi } from 'custom-test-runner'
+      import * as barrel from './barrel'
+      import { read } from './consumer'
+      beforeEach(() => expect(read()).toBe('original'))
+      test('calls the spy from another module', () => {
+        const spy = vi.spyOn(barrel, 'message').mockReturnValue('replacement')
+        expect(read()).toBe('replacement')
+        expect(spy).toHaveBeenCalledOnce()
+      })
+      test('calls the original again', () => expect(read()).toBe('original'))
+    `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /2 passed, 0 failed/)
+})
+
+test('runs test cleanup in reverse order after afterEach even on failure', async (t) => {
+  const { run } = await fixture(t, {
+    'cleanup.test.ts': `
+      import { afterAll, afterEach, expect, onTestFinished, test } from 'custom-test-runner'
+      const calls: string[] = []
+      afterEach(() => { calls.push('afterEach') })
+      afterAll(() => expect(calls).toEqual(['afterEach', 'context', 'import']))
+      test('failing body', ({ onTestFinished: finish }) => {
+        onTestFinished(() => { calls.push('import') })
+        finish(async () => { await Promise.resolve(); calls.push('context') })
+        throw new Error('intentional test failure')
+      })
+    `,
+  })
+  await assert.rejects(run(), ({ stdout, stderr }) => {
+    assert.match(stdout + stderr, /intentional test failure/)
+    assert.match(stdout, /0 passed, 1 failed/)
+    return true
+  })
+})
+
+test('shares the DOM timer with the test global and starts at the current time', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { test: { restoreMocks: true, vitestAlias: true } }`,
+    'dom-timer.test.ts': `
+      // @vitest-environment jsdom
+      import { expect, test, vi } from 'custom-test-runner'
+      const realSetTimeout = setTimeout
+      test('uses the same fake clock via window and globalThis', () => {
+        const before = Date.now()
+        vi.useFakeTimers()
+        expect(Date.now()).toBeGreaterThanOrEqual(before)
+        const spy = vi.spyOn(window, 'setTimeout')
+        try {
+          const target = vi.fn()
+          setTimeout(target, 10)
+          expect(spy).toHaveBeenCalledWith(target, 10)
+          vi.advanceTimersByTime(10)
+          expect(target).toHaveBeenCalledOnce()
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+      test('does not reinstall the previous fake timer when restoring mocks', () => {
+        expect(setTimeout).toBe(realSetTimeout)
+      })
+    `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /2 passed, 0 failed/)
+})
+
+test('collects TypeScript suites, supports matchers and timers, and filters test names', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `
+      import { defineConfig } from 'custom-test-runner/config'
+      export default defineConfig({ test: { setupFiles: './setup.ts', globals: true } })
+    `,
+    'setup.ts': `expect.extend({ toBeOdd(value: number) {
+      return { pass: value % 2 === 1, message: () => 'expected an odd number' }
+    } })`,
+    'numbers.test.ts': `
+      import { assert, describe, expect, it, vi } from 'custom-test-runner'
+      describe('numbers', () => {
+        let value: number
+        beforeEach(() => { value = 2 })
+        afterEach(() => { vi.useRealTimers() })
+        it.each([[1, 3], [3, 5]])('%i yields %i', async (input, total) => {
+          expect.assertions(8)
+          assert.equal(input + value, total)
+          expect(total).to.be.greaterThan(value)
+          expect(total).not.to.equal(value)
+          expect(total).toBeOdd()
+          expect({ total }).toEqual(expect.objectContaining({ total: expect.any(Number) }))
+          await expect(Promise.resolve(total)).resolves.toBeOneOf([3, 5])
+          vi.useFakeTimers()
+          const fn = vi.fn()
+          setTimeout(fn, 25, total)
+          vi.advanceTimersByTime(25)
+          expect(fn).toHaveBeenCalledExactlyOnceWith(total)
+          expect(fn).to.have.been.calledOnce
+          await expect.poll(() => total).toBe(total)
+          expect(total, 'explicit message').toBe(total)
+          const fetch = vi.fn(async () => total)
+          await fetch()
+          expect(fetch).toHaveLastResolvedWith(total)
+        })
+        it.each\`
+          input | total
+          \${2}  | \${4}
+        \`('table: $input yields $total', ({ input, total }) => {
+          expect(input + value).toBe(total)
+        })
+        it.todo('write later')
+      })
+    `,
+  })
+  const { stdout, stderr } = await run('-t', '1 yields 3|table')
+  assert.equal(stderr, '')
+  assert.match(stdout, /passed numbers\.test\.ts > numbers > 1 yields 3/)
+  assert.match(stdout, /passed numbers\.test\.ts > numbers > table: 2 yields 4/)
+  assert.match(stdout, /2 passed, 0 failed, 1 skipped, 1 todo/)
+})
+
+test('reports soft assertion failures and test timeouts', async (t) => {
+  const { run } = await fixture(t, {
+    'failure.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      test('soft', () => {
+        expect.soft(false, 'first failure').toBe(true)
+        expect.soft(false, 'second failure').toBe(true)
+      })
+      test('hangs', () => new Promise(() => {}), 25)
+    `,
+  })
+  await assert.rejects(run(), (error) => {
+    assert.equal(error.code, 1)
+    assert.match(error.stderr, /first failure/)
+    assert.match(error.stderr, /second failure/)
+    assert.match(error.stderr, /hangs timed out after 25 ms/)
+    assert.match(error.stdout, /0 passed, 2 failed/)
+    return true
+  })
+})
+
+test('renders React with both isolated DOM environments and a Vite alias', async (t) => {
+  const dom = `
+    import React from 'react'
+    import { render, screen, fireEvent } from '@testing-library/react'
+    import { test, expect } from 'custom-test-runner'
+    import { Counter } from '#counter'
+    test('increments', () => {
+      render(<Counter />)
+      const button = screen.getByRole('button', { name: 'Count: 0' })
+      fireEvent.click(button)
+      expect(button.textContent).toBe('Count: 1')
+    })
+  `
+  const { run } = await fixture(t, {
+    'vite.config.ts': `
+      import { fileURLToPath } from 'node:url'
+      import { defineConfig } from 'custom-test-runner/config'
+      export default defineConfig({
+        resolve: { alias: { '#counter': fileURLToPath(new URL('./counter.tsx', import.meta.url)) } },
+        test: { environment: 'jsdom' },
+      })
+    `,
+    'counter.tsx': `
+      import React, { useState } from 'react'
+      import label from './button.txt?raw'
+      import './button.css'
+      export function Counter() {
+        const [count, set] = useState(0)
+        return <button onClick={() => set(count + 1)}>{label.trim()}: {count}</button>
+      }
+    `,
+    'button.txt': 'Count\n',
+    'button.css': 'button { font: inherit; }',
+    'jsdom.test.tsx': `// @custom-test-runner-environment jsdom\n${dom}`,
+    'happy.test.tsx': `// @custom-test-runner-environment happy-dom\n${dom}`,
+    'node.test.ts': `
+      // @custom-test-runner-environment node
+      import { test, expect } from 'custom-test-runner'
+      test('no DOM globals', () => expect(typeof document).toBe('undefined'))
+    `,
+  })
+  const { stdout, stderr } = await run('--maxWorkers', '2')
+  assert.equal(stderr, '')
+  assert.match(stdout, /3 passed, 0 failed/)
+})
+
+test('hoists factory mocks above static imports without leaking across files', async (t) => {
+  const { run } = await fixture(t, {
+    'value.ts': `export const value = 'actual'; export default 'default'`,
+    'consumer.ts': `export { value, default } from './value'`,
+    'mock.test.ts': `
+      import fallback, { value } from './consumer'
+      import { expect, test, vi } from 'custom-test-runner'
+      const replacement = vi.hoisted(() => 'mock')
+      vi.mock(import('./value'), async (original) => ({ ...(await original()), value: replacement }))
+      test('loads mock', () => {
+        expect(value).toBe('mock')
+        expect(fallback).toBe('default')
+      })
+    `,
+    'plain.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      import { value } from './consumer'
+      test('loads actual', async () => {
+        expect(value).toBe('actual')
+        vi.doMock(import('./value'), () => ({ value: 'later' }))
+        expect((await import('./value')).value).toBe('later')
+        vi.doUnmock(import('./value'))
+        expect((await import('./value')).value).toBe('actual')
+      })
+    `,
+  })
+  const { stdout, stderr } = await run('--maxWorkers', '2')
+  assert.equal(stderr, '')
+  assert.match(stdout, /2 passed, 0 failed/)
+})
+
+test('discovers manual mocks beside local modules and at the project root for packages', async (t) => {
+  const { run } = await fixture(t, {
+    'local.ts': `export const local = 'original'`,
+    '__mocks__/local.ts': `export const local = 'local manual mock'`,
+    '__mocks__/react.ts': `export const version = 'package manual mock'`,
+    'manual.test.ts': `
+            import { expect, test, vi } from 'custom-test-runner'
+            import { version } from 'react'
+            import { local } from './local'
+            vi.mock('react')
+            vi.mock('./local')
+            test('imports both manual mocks', async () => {
+              expect(version).toBe('package manual mock')
+              expect(local).toBe('local manual mock')
+              expect((await vi.importActual('./local')).local).toBe('original')
+              vi.doMock('./local', () => ({ local: 'factory wins' }))
+              expect((await import('./local')).local).toBe('factory wins')
+            })
+          `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
+test('intercepts direct and transitive CommonJS requires and supports unmocking', async (t) => {
+  const { run } = await fixture(t, {
+    'target.cjs': `module.exports = { value: 'actual' }`,
+    'consumer.cjs': `module.exports = () => require('./target.cjs').value`,
+    'eager.cjs': `module.exports = require('./target.cjs')`,
+    'manual.cjs': `module.exports = { value: 'real manual target' }`,
+    '__mocks__/manual.cjs': `module.exports = { value: 'manual mock' }`,
+    'native.test.cjs': `
+            const { expect, test, vi } = require('custom-test-runner')
+            const consumer = require('./consumer.cjs')
+            test('mocks native requires', () => {
+              expect(consumer()).toBe('actual')
+              vi.doMock('./target.cjs', () => ({ ...vi.requireActual('./target.cjs'), value: 'factory mock' }))
+              expect(require('./target.cjs').value).toBe('factory mock')
+              expect(consumer()).toBe('factory mock')
+              vi.doUnmock('./target.cjs')
+              expect(consumer()).toBe('actual')
+              vi.doMock('./manual.cjs')
+              expect(require('./manual.cjs').value).toBe('manual mock')
+              vi.doMock('./target.cjs', async () => ({ value: 'async factory' }))
+              expect(() => require('./target.cjs')).toThrow('CommonJS mock factories must be synchronous')
+            })
+          `,
+    'esm.test.ts': `
+            import { expect, test, vi } from 'custom-test-runner'
+            import eager from './eager.cjs'
+            vi.mock('./target.cjs', () => ({ value: 'hoisted from ESM' }))
+            test('intercepts native requires from an ESM suite', () => {
+              expect(eager.value).toBe('hoisted from ESM')
+            })
+          `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /2 passed, 0 failed/)
+})
+
+test('mocks class constructors, methods, and accessors without running the originals', async (t) => {
+  const { run } = await fixture(t, {
+    'client.ts': `
+            class Parent {
+              inherited() { return 'parent' }
+            }
+            export class Client extends Parent {
+              constructor() { super(); throw new Error('original constructor ran') }
+              method() { return 'original' }
+              get property() { throw new Error('original getter ran') }
+              static status() { return 'original status' }
+            }
+          `,
+    'class.test.ts': `
+            import { expect, test, vi } from 'custom-test-runner'
+            import { Client } from './client'
+            vi.mock('./client')
+            test('uses mock constructor and methods', () => {
+              const client = new Client()
+              expect(Client).toHaveBeenCalledTimes(1)
+              expect(client.inherited()).toBeUndefined()
+              expect(client.property).toBeUndefined()
+              expect(Client.status()).toBeUndefined()
+              vi.mocked(client.method).mockReturnValue('replacement')
+              expect(client.method()).toBe('replacement')
+              expect(client.method).toHaveBeenCalledTimes(1)
+            })
+          `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+test('consumes conditional mock behaviors without consuming queued fallbacks', async (t) => {
+  const { run } = await fixture(t, {
+    'when.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      test('uses the last available conditional behavior first', async () => {
+        const api = { fetch: async (id: number) => id }
+        const spy = vi.spyOn(api, 'fetch').mockResolvedValueOnce(8)
+        const behavior = vi.when(spy).calledWith(1).thenResolve(2).thenResolveOnce(3)
+        expect(behavior).not.toHaveBeenExhausted()
+        expect(await api.fetch(1)).toBe(3)
+        expect(await api.fetch(1)).toBe(2)
+        expect(behavior).toHaveBeenExhausted()
+        expect(await api.fetch(10)).toBe(8)
+        expect(await api.fetch(12)).toBe(12)
+        expect(spy).toHaveResolvedTimes(4)
+        expect(spy).toHaveNthResolvedWith(3, 8)
+        vi.resetAllMocks()
+        expect(behavior).not.toHaveBeenExhausted()
+      })
+    `,
+  })
+  const { stderr, stdout } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
+test('writes snapshots only with update and validates persisted inline and external snapshots', async (t) => {
+  const { run, cwd } = await fixture(t, {
+    'snapshot.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      test('writes snapshots', () => {
+        expect({ answer: 42 }).toMatchSnapshot()
+        expect('inline').toMatchInlineSnapshot()
+        expect('file value').toMatchFileSnapshot('./output.txt')
+        expect(() => { throw new Error('test error') }).toThrowErrorMatchingSnapshot()
+      })
+    `,
+  })
+  await assert.rejects(run(), { code: 1, stderr: /Missing snapshot/ })
+  assert.match((await run('-u')).stdout, /1 passed, 0 failed/)
+  assert.match(
+    await readFile(join(cwd, 'snapshot.test.ts'), 'utf8'),
+    /toMatchInlineSnapshot\("\\"inline\\""\)/,
+  )
+  assert.equal(await readFile(join(cwd, 'output.txt'), 'utf8'), 'file value')
+  assert.match((await run()).stdout, /1 passed, 0 failed/)
+})
+
+test('aliases Vitest imports in upstream tests and external setup dependencies only when enabled', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `
+      export default { test: { environment: 'jsdom', setupFiles: './setup.ts' } }
+    `,
+    'alias.config.ts': `
+      import base from './custom-test-runner.config.ts'
+      export default { ...base, test: { ...base.test, vitestAlias: true } }
+    `,
+    'node_modules/vitest/package.json': '{"type":"module","exports":"./index.js"}',
+    'node_modules/vitest/index.js': `throw new Error('the existing Vitest package was loaded')`,
+    'setup.ts': `
+      import '@testing-library/jest-dom/vitest'
+      import { beforeEach } from 'vitest'
+      beforeEach(() => {
+        document.body.innerHTML = '<button>Save</button>'
+      })
+    `,
+    'native.test.cjs': `
+      const { expect, test } = require('vitest')
+      test('native CommonJS sees the same matchers', () => {
+        expect(document.querySelector('button')).toBeInTheDocument()
+      })
+    `,
+    'value.ts': `export const value = 'actual'`,
+    'upstream.test.ts': `
+      import { expect, test, vi } from 'vitest'
+      import { value } from './value'
+      vi.mock('./value', () => ({ value: 'mock' }))
+      test('keeps test imports and mock hoisting unchanged', () => {
+        expect(document.querySelector('button')).toBeInTheDocument()
+        expect(value).toBe('mock')
+      })
+    `,
+  })
+  await assert.rejects(run(), { code: 1 })
+  for (const flags of [['--vitest-alias'], ['--config', 'alias.config.ts']]) {
+    const { stdout, stderr } = await run(...flags)
+    assert.equal(stderr, '')
+    assert.match(stdout, /2 passed, 0 failed/)
+  }
+})
+
+test('restores original global descriptors after repeated stubs in the DOM environment', async (t) => {
+  const { run } = await fixture(t, {
+    'globals.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      test('stubs both globalThis and window without losing the original properties', () => {
+        const key = Symbol('new global')
+        const original = { configurable: true, get: () => 'original' }
+        Object.defineProperty(globalThis, 'compatValue', original)
+        vi.stubGlobal('compatValue', 'first').stubGlobal('compatValue', 'second')
+        vi.stubGlobal(key, undefined)
+        expect(globalThis.compatValue).toBe('second')
+        expect(window.compatValue).toBe('second')
+        expect(Object.hasOwn(window, key)).toBe(true)
+        vi.unstubAllGlobals()
+        expect(Object.getOwnPropertyDescriptor(globalThis, 'compatValue')).toEqual({
+          ...original, enumerable: false, set: undefined,
+        })
+        expect(Object.hasOwn(window, 'compatValue')).toBe(false)
+        expect(Object.hasOwn(globalThis, key)).toBe(false)
+        expect(Object.hasOwn(window, key)).toBe(false)
+      })
+    `,
+  })
+  const { stdout, stderr } = await run('--environment', 'jsdom')
+  assert.equal(stderr, '')
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
+test('keeps the native scheduler available unless explicitly faked', async (t) => {
+  const { run } = await fixture(t, {
+    'microtasks.test.ts': `
+      import { createRequire } from 'node:module'
+      import { setImmediate as nodeImmediate } from 'node:timers'
+      import { expect, test, vi } from 'custom-test-runner'
+      const require = createRequire(import.meta.url)
+      test('awaits native scheduling without advancing the clock', async () => {
+        vi.useFakeTimers()
+        try {
+          let fired = false
+          setTimeout(() => { fired = true }, 10)
+          await new Promise(resolve => process.nextTick(resolve))
+          await new Promise(resolve => queueMicrotask(() => resolve(undefined)))
+          await new Promise(resolve => require('node:timers').setImmediate(resolve))
+          expect(fired).toBe(false)
+          vi.advanceTimersByTime(10)
+          expect(fired).toBe(true)
+        } finally {
+          vi.useRealTimers()
+        }
+      }, 250)
+      test('can opt in to faking queueMicrotask', () => {
+        vi.useFakeTimers({ toFake: ['queueMicrotask'] })
+        try {
+          const task = vi.fn()
+          queueMicrotask(task)
+          expect(task).not.toHaveBeenCalled()
+          vi.runAllTicks()
+          expect(task).toHaveBeenCalledTimes(1)
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+      test('can opt in to patching ES module imports of Node timers', () => {
+        const original = nodeImmediate
+        vi.useFakeTimers({ toFake: ['setImmediate'], fakeNodeBuiltins: true })
+        try {
+          expect(nodeImmediate).not.toBe(original)
+          const task = vi.fn()
+          nodeImmediate(task)
+          expect(task).not.toHaveBeenCalled()
+          vi.runAllTimers()
+          expect(task).toHaveBeenCalledOnce()
+        } finally {
+          vi.useRealTimers()
+        }
+        expect(nodeImmediate).toBe(original)
+      })
+    `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /3 passed, 0 failed/)
+})
+
+test('honors conditional suites and tests alongside compatibility spy matchers', async (t) => {
+  const { run } = await fixture(t, {
+    'conditional.test.ts': `
+      import { describe, expect, test, vi } from 'custom-test-runner'
+      describe.skipIf(true)('skipped suite', () => {
+        test('does not execute', () => { throw new Error('skipped test ran') })
+      })
+      test.runIf(false)('does not execute', () => { throw new Error('disabled test ran') })
+      test.runIf(true)('asserts calls', () => {
+        const call = vi.fn()
+        expect(call).not.toHaveBeenCalledOnce()
+        call()
+        expect(call).toHaveBeenCalledOnce()
+        expect(call).toBeCalledTimes(1)
+        call()
+        expect(call).not.toHaveBeenCalledOnce()
+      })
+    `,
+  })
+  const { stdout, stderr } = await run()
+  assert.equal(stderr, '')
+  assert.match(stdout, /1 passed, 0 failed, 2 skipped/)
+})
