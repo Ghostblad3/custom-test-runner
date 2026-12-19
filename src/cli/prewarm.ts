@@ -1,0 +1,86 @@
+import type { Worker } from 'node:worker_threads'
+import type { Environment } from '../config.js'
+import { readFileSync } from 'node:fs'
+import { getCompileCacheDir } from 'node:module'
+import { resolve } from 'node:path'
+import { parseArgs } from 'node:util'
+import { Worker as ThreadWorker } from 'node:worker_threads'
+import type { WorkerPrewarm } from '../protocol.js'
+
+const configNames = ['custom-test-runner.config', 'vite.config']
+const extensions = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs']
+const domEnvironments = ['jsdom', 'happy-dom'] as const
+
+export interface PrewarmedWorker {
+  /** Hands the worker to its first user, or returns undefined if it already failed. */
+  take(): Worker | undefined
+  /** Stops the worker if nobody took it. */
+  discard(): Promise<void>
+}
+
+/** Starts a test worker thread whose options arrive later in an init message. */
+export function spawnWorker(prewarm?: WorkerPrewarm): Worker {
+  const cache = getCompileCacheDir()
+  return new ThreadWorker(new URL('../worker.js', import.meta.url), {
+    workerData: prewarm,
+    env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,
+  })
+}
+
+/** Guesses the DOM environment from argv or the config text, without loading Vite. */
+function guessEnvironment(args: string[]): { root: string; environment: Environment } | undefined {
+  const { values } = parseArgs({
+    args,
+    strict: false,
+    options: {
+      config: { type: 'string', short: 'c' },
+      root: { type: 'string' },
+      environment: { type: 'string' },
+      help: { type: 'boolean', short: 'h' },
+    },
+  })
+  if (values.help) return undefined
+  const root = resolve(typeof values.root === 'string' ? values.root : process.cwd())
+  let environment = typeof values.environment === 'string' ? values.environment : undefined
+  if (!environment) {
+    const candidates = typeof values.config === 'string'
+      ? [resolve(root, values.config)]
+      : configNames.flatMap((name) => extensions.map((extension) => resolve(root, `${name}.${extension}`)))
+    for (const path of candidates) {
+      let text: string
+      try { text = readFileSync(path, 'utf8') }
+      catch { continue }
+      environment = /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
+      break
+    }
+  }
+  return domEnvironments.includes(environment as never)
+    ? { root, environment: environment as Environment }
+    : undefined
+}
+
+/**
+ * Spawns one worker before Vite is imported so its DOM library loads in parallel with startup.
+ * A wrong guess only wastes work on that thread; the real options arrive later.
+ */
+export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
+  const guess = guessEnvironment(args)
+  if (!guess) return undefined
+  let worker: Worker | undefined = spawnWorker(guess)
+  let alive = true
+  worker.on('error', () => { alive = false })
+  worker.on('exit', () => { alive = false })
+  return {
+    take() {
+      const taken = alive ? worker : undefined
+      if (!taken) void worker?.terminate()
+      worker = undefined
+      return taken
+    },
+    async discard() {
+      const unused = worker
+      worker = undefined
+      await unused?.terminate()
+    },
+  }
+}

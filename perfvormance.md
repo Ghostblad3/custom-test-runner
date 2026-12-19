@@ -49,7 +49,7 @@ Medians of three before and five after samples, with two workers and a fresh Nod
 
 For a separate heap check, the same custom build ran the Vite workload three times per config with `node --trace-gc-nvp`, alternating the upstream config and the native-loading config. All 161 tests passed each time. Based on V8's `start_object_size` at each GC, the median largest observed heap in any one isolate fell from 107.7 MiB to 68.3 MiB (37%); in the parent isolate it fell from 107.7 MiB to 61.2 MiB. These are pre-GC heap observations, not a simultaneous sum across isolates or a Vitest heap comparison.
 
-The full matrix in [BENCHMARKS.md](./BENCHMARKS.md) is now measured with four workers (three samples per runner, matching counts everywhere). With two workers the custom runner led on Zod (1.46x), VueUse unit (1.09x), Vue reactivity (1.05x) and React Query (1.03x). With four workers it leads on Zod (1.39x), VueUse unit (1.04x) and Vue reactivity (1.03x), is slightly behind on React Query (0.95x) and Zustand (0.97x), and is slower on Vite (0.79x) and VueUse server (0.82x). Peak RSS is 1.1x–4.3x Vitest's on every workload and grows with the worker count (React Query 747 → 1,084 MiB, VueUse unit 688 → 987 MiB). The two-worker figures above and the follow-up Vite/VueUse server comparison were measured with two workers.
+The full matrix in [BENCHMARKS.md](./BENCHMARKS.md) is now measured with four workers (three samples per runner, matching counts everywhere). With two workers the custom runner led on Zod (1.46x), VueUse unit (1.09x), Vue reactivity (1.05x) and React Query (1.03x). With four workers, after the parallel-startup change, it leads on React Query (1.29x), VueUse unit (1.05x), Vue reactivity (1.04x), Zustand (1.04x) and Zod (1.04x), and is slower on Vite (0.71x) and VueUse server (0.85x). Peak RSS is 1.1x–4.3x Vitest's on every workload and grows with the worker count (React Query 747 → 1,084 MiB, VueUse unit 688 → 987 MiB). The two-worker figures above and the follow-up Vite/VueUse server comparison were measured with two workers.
 
 A separate, uninstrumented Zod check passed all 2,898 tests on each runner: 23.61 s custom versus 30.95 s Vitest in one sample. It verifies parity, not a before/after speedup.
 
@@ -207,3 +207,11 @@ This is worth keeping because it is a low-risk fast rejection path, but it shoul
 3. Build an isolated-worker reuse prototype and compare both jsdom and Node suites.
 4. Add a transformed-module cache prototype and investigate heap measurement that does not perturb test execution.
 5. Re-run at least five alternating Vitest/custom samples before updating performance conclusions.
+
+## Follow-up: parallel worker startup
+
+On a one-file React + jsdom project (`pnpm bench:micro:cli`), a run spent about 170 ms in the parent (importing Vite, loading config, creating the server) before the first worker was even created, then about 225 ms loading jsdom inside that worker.
+
+- The parent now asks Vite to transform the first test files while workers boot.
+- `cli.ts` is a thin entry that spawns one worker before Vite is imported. The worker preloads the DOM library chosen from `--environment` or, failing that, a regex match on the config text, and receives its real options in a later `init` message. A wrong guess only wastes work on that thread. Unused prewarmed workers are terminated.
+- Thirty interleaved fresh-process runs on the React + jsdom project (Node v26.15.0): median 668 ms before, 620 ms with the transform warmup, 500 ms with the early worker. All 27 CLI tests pass.

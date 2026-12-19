@@ -1,9 +1,9 @@
 import type { FetchResult } from 'vite/module-runner'
-import type { ParentMessage, WorkerCommand, WorkerCompletion, WorkerOptions } from './protocol.js'
+import type { ParentMessage, WorkerCommand, WorkerCompletion, WorkerOptions, WorkerPrewarm } from './protocol.js'
 import type { TestResult } from './runner.js'
 import { flushCompileCache, registerHooks } from 'node:module'
 import { parentPort, workerData } from 'node:worker_threads'
-import { setupEnvironment } from './environment.js'
+import { preloadEnvironment, setupEnvironment } from './environment.js'
 import * as api from './index.js'
 import { createModuleLoader } from './modules.js'
 import { errorText, runCollected, withCollection, within } from './runner.js'
@@ -11,7 +11,12 @@ import { configureSnapshots, saveSnapshots } from './snapshots.js'
 
 if (!parentPort) throw new Error('Test worker requires a parent port')
 const port = parentPort
-const options: WorkerOptions = workerData
+let options!: WorkerOptions
+let initialize: (value: WorkerOptions) => void
+const initialized = new Promise<WorkerOptions>((resolve) => { initialize = resolve })
+// Start loading the DOM library while the parent is still starting Vite.
+const prewarm: WorkerPrewarm | undefined = workerData
+if (prewarm) preloadEnvironment(prewarm.root, prewarm.environment)
 let sequence = 0
 const replies = new Map<
   number,
@@ -22,6 +27,10 @@ function nextCommand() {
   return new Promise<WorkerCommand>((resolve) => { receiveCommand = resolve })
 }
 port.on('message', (message: ParentMessage) => {
+  if (message.kind === 'init') {
+    initialize(message.options)
+    return
+  }
   if (message.kind !== 'response') {
     receiveCommand(message)
     return
@@ -72,6 +81,7 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
 
 async function serve(): Promise<WorkerCompletion> {
   let command = nextCommand()
+  options = await initialized
   const teardown = await setupEnvironment(options)
   let runner: ReturnType<typeof createModuleLoader> | undefined
   let alias: ReturnType<typeof registerHooks> | undefined

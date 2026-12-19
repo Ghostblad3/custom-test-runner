@@ -40,7 +40,14 @@ export type Response =
   | { kind: 'response'; sequence: number; error: string }
 
 export type WorkerCommand = { kind: 'run'; file: string } | { kind: 'close' }
-export type ParentMessage = Response | WorkerCommand
+export type InitMessage = { kind: 'init'; options: WorkerOptions }
+export type ParentMessage = Response | WorkerCommand | InitMessage
+
+/** Data a worker may receive at spawn time, before its options are known. */
+export interface WorkerPrewarm {
+  root: string
+  environment: Environment
+}
 export type WorkerCompletion =
   | { kind: 'result'; results: TestResult[]; reusable: boolean }
   | { kind: 'closed' }

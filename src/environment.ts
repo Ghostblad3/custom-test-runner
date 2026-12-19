@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import type { Environment } from './config.js'
 import type { WorkerOptions } from './protocol.js'
 
 interface DOMWindow {
@@ -40,13 +41,26 @@ function bridgeEventSignals(window: DOMWindow) {
   return () => { prototype.addEventListener = original }
 }
 
+function resolveEnvironment(root: string, environment: string): string {
+  const require = createRequire(resolve(root, 'package.json'))
+  return pathToFileURL(require.resolve(environment)).href
+}
+
+/** Imports the DOM library early so the later setup finds it in the module cache. */
+export function preloadEnvironment(root: string, environment: Environment): void {
+  if (environment === 'node') return
+  try {
+    import(resolveEnvironment(root, environment)).catch(() => {})
+  }
+  catch {}
+}
+
 export async function setupEnvironment(options: WorkerOptions) {
   const { environment, environmentOptions, root } = options
   if (environment === 'node') return () => {}
-  const require = createRequire(resolve(root, 'package.json'))
   let url: string
   try {
-    url = pathToFileURL(require.resolve(environment)).href
+    url = resolveEnvironment(root, environment)
   }
   catch (error) {
     throw new Error(`Install ${environment} in the test project to use the ${environment} environment`, { cause: error })

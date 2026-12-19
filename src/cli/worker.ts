@@ -1,10 +1,11 @@
 import type { DevEnvironment } from 'vite'
 import type { FetchResult } from 'vite/module-runner'
 import type { Response, WorkerCommand, WorkerCompletion, WorkerMessage, WorkerOptions } from '../protocol.js'
+import type { PrewarmedWorker } from './prewarm.js'
 import { pathToFileURL } from 'node:url'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
-import { getCompileCacheDir } from 'node:module'
+import { spawnWorker } from './prewarm.js'
 import { errorText } from './config.js'
 
 const runtimeUrl = new URL('../index.js', import.meta.url)
@@ -15,13 +16,10 @@ export function createFileWorker(
   environment: DevEnvironment,
   options: WorkerOptions,
   rewriteHoists: (code: string, id: string) => string,
+  prewarmed?: PrewarmedWorker,
 ) {
-  const cache = getCompileCacheDir()
   const external = environment.config.resolve.external
-  const worker = new Worker(new URL('../worker.js', import.meta.url), {
-    workerData: options,
-    env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,
-  })
+  const worker = prewarmed?.take() ?? spawnWorker()
   let pending: { resolve(value: WorkerCompletion): void; reject(error: Error): void } | undefined
   let failure: Error | undefined
   let closed = false
@@ -90,6 +88,7 @@ export function createFileWorker(
     }
     if (!closed && !failure) worker.postMessage(response)
   })
+  worker.postMessage({ kind: 'init', options })
   worker.on('error', fail)
   worker.on('exit', (code) => {
     if (!closed && !failure) fail(new Error(`Test worker exited before completing its request (${code})`))

@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { basename, relative } from 'node:path'
 import { createHoistTransform } from '../modules/hoists.js'
 import { errorText, isEnvironment } from './config.js'
+import type { PrewarmedWorker } from './prewarm.js'
 import { createFileWorker } from './worker.js'
 
 interface ExecutionOptions {
@@ -26,6 +27,7 @@ export async function runTestFiles(
   server: ViteDevServer,
   files: string[],
   options: ExecutionOptions,
+  prewarmed?: PrewarmedWorker,
 ): Promise<TestResult[][]> {
   const results: TestResult[][] = []
   try {
@@ -33,6 +35,8 @@ export async function runTestFiles(
     if (!environment) throw new Error('Vite SSR environment is required')
     const rewriteHoists = createHoistTransform()
     let next = 0
+    // The parent is idle while workers boot, so transform the first files before they ask for them.
+    for (const file of files.slice(0, options.workers)) environment.warmupRequest(file).catch(() => {})
     const pool = Array.from({ length: Math.min(options.workers, files.length) }, async () => {
       let worker: ReturnType<typeof createFileWorker> | undefined
 
@@ -55,7 +59,7 @@ export async function runTestFiles(
               throw new Error(`Unsupported test environment: ${override}`)
             const fileEnvironment = override ?? options.mode
             if (worker && worker.environment !== fileEnvironment) await closeWorker()
-            worker ??= createFileWorker(environment, createWorkerOptions(options, fileEnvironment), rewriteHoists)
+            worker ??= createFileWorker(environment, createWorkerOptions(options, fileEnvironment), rewriteHoists, prewarmed)
 
             const { results: fileResults, reusable } = await worker.run(file)
             if (!reusable) await closeWorker()
