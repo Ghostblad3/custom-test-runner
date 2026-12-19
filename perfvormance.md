@@ -1,0 +1,152 @@
+# Performance investigation
+
+Measured 2026-12-19 after the hoist-detection fast path was added. The measurements use Node v26.15.0 on Linux/x64, with two test workers and the existing upstream compatibility configurations.
+
+## Method
+
+The end-to-end numbers come from:
+
+```sh
+pnpm benchmark:upstream --samples 1 --workers 2 --output BENCHMARKS.md
+```
+
+CPU attribution came from V8 CPU profiles generated for two representative workloads:
+
+- React Query: 449 tests in jsdom, with worker isolation and DOM setup.
+- Zod: 2,898 tests in Node, with many transformed source and test modules.
+
+Profiles aggregate all main-process and worker-isolate samples. Percentages below are sampled CPU time, not direct wall-time accounting. A test awaiting timers, I/O, or another worker appears as idle rather than as attributable CPU. Inclusive call-tree time is not used as overhead because frames that execute a test include the test's own cost.
+
+## CPU distribution
+
+| Profiled workload | Total samples | Idle | Active samples |
+| --- | ---: | ---: | ---: |
+| React Query / jsdom | 46,657 | 15,894 (34.1%) | 30,763 |
+| Zod / Node | 99,370 | 31,351 (31.5%) | 68,019 |
+
+The active CPU categories are:
+
+| Category | React Query | Zod |
+| --- | ---: | ---: |
+| Node/V8 runtime, module loading, and native I/O | 47.3% | 22.7% |
+| Workload dependencies | 30.0% | 7.8% |
+| Runner dependencies (`expect`, Vite, and supporting libraries) | 5.6% | 13.5% |
+| Custom-runner source, self time only | 2.5% | 10.3% |
+| Workload source and tests | 2.1% | 6.7% |
+| Garbage collection | 5.0% | 4.0% |
+| Native/program frames | 2.1% | 3.9% |
+
+Self-time hotspots inside custom-runner code:
+
+| Function | React Query samples | Zod samples |
+| --- | ---: | ---: |
+| `runInlinedModule` | 337 (0.7% of total) | 5,212 (5.2% of total) |
+| Test-body call and timeout wrapper | 77 (0.2%) | 215 (0.2%) |
+| Assertion proxy creation/wrapping | 28 (0.1%) | 199 (0.2%) |
+| Worker result/command handling | 25 (0.1%) | 197 (0.2%) |
+| Hoist-source rewriting | 8 (<0.1%) | 83 (0.1%) |
+| Module request transport | 9 (<0.1%) | 76 (0.1%) |
+| Mock substitution | not sampled | 32 (<0.1%) |
+
+Important external hotspots:
+
+- React Query spends most active CPU in Node/CommonJS loading and jsdom-related dependencies. Large examples include CommonJS wrapping, module compilation, file reads, package resolution, and jsdom/cssstyle initialization.
+- Zod's largest external samples are `synckit` message handling (5.2% of total), then `expect` (0.9%). These are workload/runner dependencies rather than custom-runner code.
+- Vite's small selected workload is fast enough that process startup, worker setup, and inter-process/module transport can dominate the observed 2.71-second custom-runner wall time.
+
+## Where the time goes
+
+### Startup and module loading
+
+This is the main cost for jsdom workloads and a major cost for Node workloads. Each isolated file worker initializes the runner, Vite module machinery, the environment, and upstream dependencies. Node's own CommonJS and ESM loaders then read, resolve, compile, and cache modules.
+
+Evidence:
+
+- 47.3% of React Query active CPU is in Node/V8 runtime.
+- 30.0% is in React Query dependencies, especially jsdom/cssstyle.
+- 2.5% is in custom-runner source.
+
+Optimizing runner loops will not materially change this workload unless module/environment startup can be avoided or reduced.
+
+### Transformed-module evaluation
+
+This is the clearest runner-owned hotspot in Zod. `runInlinedModule` rewrites hoist syntax and executes generated Vite code with `AsyncFunction`.
+
+Evidence:
+
+- 5.2% of all Zod profile samples are self time in `runInlinedModule`.
+- Only 0.1% is self time in `rewriteHoists`, after the fast path.
+- The rest includes evaluating generated code and its surrounding module machinery.
+
+### Test lifecycle
+
+`runTest`, `runSuite`, timeout wrappers, Jest state reset, hooks, cleanup, and result construction have low measured self time in both workloads. The test body is naturally visible in the inclusive call stack, but that is test cost rather than runner overhead.
+
+### Assertions
+
+Custom assertion wrapping appears at 0.1%-0.2% of total samples. The underlying `expect` implementation costs roughly 0.9% of the Zod profile. A direct matcher fast path would therefore have a small ceiling and must preserve Chai fallback, aliases, soft assertions, async assertions, and poll behavior.
+
+### Worker transport and coordination
+
+Worker message handlers, Vite module requests, and result reporting are below 0.2% of total samples individually. Transport CPU is secondary; the possible impact is reducing startup or waits, not micro-optimizing message handling.
+
+## Optimization priorities
+
+### 1. Investigate reusable isolated workers
+
+**Potential impact:** high for short jsdom files and Vite unit suites.
+
+**Why:** 25 React Query isolates repeatedly initialize jsdom and upstream dependencies. Reusing a worker process could amortize Node startup and Vite construction.
+
+**Constraint:** isolation semantics must remain exact. Module caches, globals, DOM state, mocks, hooks, snapshots, and timers all need deterministic teardown.
+
+**Experiment:** benchmark a worker that persists only for files with identical environment/configuration, rebuilding the test module namespace and DOM on each file. Compare counts, memory, and at least five alternating samples before adopting it.
+
+### 2. Cache transformed evaluation artifacts where safe
+
+**Potential impact:** medium for large Node suites, especially repeated upstream modules.
+
+**Why:** `runInlinedModule` is 5.2% of the Zod profile.
+
+**Experiment:** cache only the hoist-rewritten string and generated `AsyncFunction` constructor argument shape per unchanged Vite code string within a module loader. Do not reuse evaluated state or bypass Vite invalidation. Measure peak heap as well as wall time.
+
+### 3. Externalize stable Node dependencies more aggressively
+
+**Potential impact:** medium for workloads dominated by Node module resolution and repeated compilation.
+
+**Why:** Node/V8 loading is 47.3% of React Query active CPU and 22.7% of Zod active CPU.
+
+**Constraint:** transformations, aliases, conditions, mocks, and source maps must continue to use Vite where required.
+
+**Experiment:** profile which inlined modules spend the most time in `AsyncFunction` evaluation and can safely load through Node without changing mock/interoperability behavior.
+
+### 4. Add a direct Jest assertion path behind compatibility checks
+
+**Potential impact:** low to medium; small profile ceiling.
+
+**Why:** assertion wrapping costs less than 0.2% of total samples, while the underlying `expect` library costs about 0.9%.
+
+**Experiment:** only bypass the Chai proxy when the requested key is a known Jest matcher and neither soft assertions nor a custom message is active. Keep all fallback behavior and add matcher/negation/async tests.
+
+### 5. Keep current hoist candidate scan
+
+**Implemented:** one combined regular expression now rejects ordinary modules before detailed hoist and dynamic-import checks.
+
+**Measured effect:** a 333-file Zod source microbenchmark improved hoist-detection time by approximately 28% (258.5 ms to 202.4 ms over the same repeated corpus). End-to-end A/B timing was noisy and did not establish a wall-time gain.
+
+This is worth keeping because it is a low-risk fast rejection path, but it should not be represented as a proven end-to-end speedup.
+
+## Findings from the refreshed benchmark
+
+- Custom-runner wall time was lower for React Query, Vue reactivity, Zustand, VueUse server, and VueUse unit in this single run.
+- Vite was slower for the custom runner; its small three-file workload is a suitable target for startup/worker reuse investigation.
+- Zod remains non-comparable because the heap probe triggers one result-shape-sensitive failure, while the uninstrumented 2,898-test run passes.
+- These are single samples and should not be used as stable performance estimates.
+
+## Next experiments
+
+1. Add opt-in phase timings around Vite server creation, worker startup, setup files, collection, test execution, snapshot persistence, and teardown.
+2. Capture separate timing for first worker creation and reusable requests when `test.isolate` is false.
+3. Build an isolated-worker reuse prototype and compare both jsdom and Node suites.
+4. Add a transformed-module cache prototype and measure heap alongside wall time.
+5. Re-run at least five alternating Vitest/custom samples before updating performance conclusions.

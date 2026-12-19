@@ -137,8 +137,11 @@ function preserveSourceMap(code: string, prefix: string): string {
 
 /** Moves Vitest-compatible mock declarations ahead of transformed static imports. */
 export function rewriteHoists(code: string): string {
+  // Scan common modules once; detailed mock detection only runs on candidate files.
+  if (!/\.(?:doMock|doUnmock|mock|unmock|hoisted)\s*\(/.test(code)) return code
   const hasHoists = /\.(?:mock|unmock|hoisted)\s*\(/.test(code)
-  const hasTypedMocks = /\.(?:doMock|doUnmock)\s*\(\s*__vite_ssr_dynamic_import__/.test(code)
+  const hasTypedMocks =
+    /\.(?:doMock|doUnmock)\s*\(\s*__vite_ssr_dynamic_import__/.test(code)
   if (!hasHoists && !hasTypedMocks) return code
 
   const ast = parse(code, { ecmaVersion: 'latest', sourceType: 'module' })
