@@ -14,55 +14,43 @@ export interface InlineSnapshotState {
   inline: InlineEdit[]
 }
 
-type AstObject = { [key: string]: unknown }
-
-/** Walks Babel AST nodes while ignoring metadata that is not part of the syntax tree. */
-function walk(node: unknown, visit: (node: AstObject) => void): void {
-  if (!node || typeof node !== 'object') return
-  if (Array.isArray(node)) {
-    for (const item of node) walk(item, visit)
-    return
-  }
-  if (!('type' in node) || typeof node.type !== 'string') return
-  const entry: AstObject = { ...node }
-  visit(entry)
-  for (const value of Object.values(entry)) walk(value, visit)
-}
-
 /** Locates pending inline snapshot calls and applies their source edits from the end backward. */
 export async function updateInline(state: InlineSnapshotState): Promise<void> {
   const source = await readFile(state.file, 'utf8')
-  const { parse } = await import('@babel/parser')
-  const ast = parse(source, {
+  const { parseSync, Visitor } = await import('rolldown/utils')
+  const parsed = parseSync(state.file, source, {
     sourceType: 'unambiguous',
-    plugins: state.file.endsWith('jsx') ? ['jsx']
-      : state.file.endsWith('tsx') ? ['typescript', 'jsx']
-      : /\.(?:ts|mts|cts)$/.test(state.file) ? ['typescript'] : [],
+    preserveParens: false,
   })
+  const errors = parsed.errors
+  if (errors.length) {
+    const diagnostics = errors.map((error) => error.codeframe ?? error.message).join('\n')
+    throw new SyntaxError(`Cannot parse module for inline snapshots: ${state.file}\n${diagnostics}`)
+  }
+  const ast = parsed.program
   const replacements = new Map<number, { end: number; text: string }>()
 
   for (const edit of state.inline) {
     const candidates: { start: number; end: number; column: number; insert: boolean }[] = []
-    walk(ast, (node) => {
-      if (node.type !== 'CallExpression' || typeof node.end !== 'number' || !Array.isArray(node.arguments)) return
-      const callee = node.callee
-      if (!callee || typeof callee !== 'object' || !('property' in callee)) return
-      const property = callee.property
-      if (!property || typeof property !== 'object' || !('name' in property) || property.name !== edit.method) return
-      if (!('start' in property) || typeof property.start !== 'number') return
-
-      const before = source.slice(0, property.start).split('\n')
-      if (before.length !== edit.line) return
-      const args = node.arguments
-      const last = args.at(-1)
-      const replace = last?.type === 'StringLiteral' || last?.type === 'TemplateLiteral'
-      candidates.push({
-        start: replace ? last.start : node.end - 1,
-        end: replace ? last.end : node.end - 1,
-        column: before.at(-1)?.length ?? 0,
-        insert: !replace && args.length > 0,
-      })
-    })
+    new Visitor({
+      CallExpression(node) {
+        const { callee, arguments: args } = node
+        if (node.optional || callee.type !== 'MemberExpression' || callee.optional) return
+        const { property } = callee
+        if (property.type !== 'Identifier' || property.name !== edit.method) return
+        const before = source.slice(0, property.start).split('\n')
+        if (before.length !== edit.line) return
+        const last = args.at(-1)
+        const replace = last?.type === 'TemplateLiteral' ||
+          (last?.type === 'Literal' && typeof last.value === 'string')
+        candidates.push({
+          start: replace ? last.start : node.end - 1,
+          end: replace ? last.end : node.end - 1,
+          column: before.at(-1)?.length ?? 0,
+          insert: !replace && args.length > 0,
+        })
+      },
+    }).visit(ast)
 
     candidates.sort((a, b) => Math.abs(a.column + 1 - edit.column) - Math.abs(b.column + 1 - edit.column))
     const best = candidates[0]

@@ -3,6 +3,7 @@ import type { Environment, TestConfig } from '../config.js'
 import type { TestResult } from '../runner.js'
 import { readFile } from 'node:fs/promises'
 import { basename, relative } from 'node:path'
+import { createHoistTransform } from '../modules/hoists.js'
 import { errorText, isEnvironment } from './config.js'
 import { createFileWorker } from './worker.js'
 
@@ -30,6 +31,7 @@ export async function runTestFiles(
   try {
     const environment = server.environments.ssr
     if (!environment) throw new Error('Vite SSR environment is required')
+    const rewriteHoists = createHoistTransform()
     let next = 0
     const pool = Array.from({ length: Math.min(options.workers, files.length) }, async () => {
       let worker: ReturnType<typeof createFileWorker> | undefined
@@ -53,7 +55,7 @@ export async function runTestFiles(
               throw new Error(`Unsupported test environment: ${override}`)
             const fileEnvironment = override ?? options.mode
             if (worker && worker.environment !== fileEnvironment) await closeWorker()
-            worker ??= createFileWorker(environment, createWorkerOptions(options, fileEnvironment))
+            worker ??= createFileWorker(environment, createWorkerOptions(options, fileEnvironment), rewriteHoists)
 
             const { results: fileResults, reusable } = await worker.run(file)
             if (!reusable) await closeWorker()

@@ -11,7 +11,11 @@ const runtimeUrl = new URL('../index.js', import.meta.url)
 const runtimePath = fileURLToPath(runtimeUrl).replaceAll('\\', '/')
 
 /** Creates a worker that runs test files and relays Vite module requests to the parent. */
-export function createFileWorker(environment: DevEnvironment, options: WorkerOptions) {
+export function createFileWorker(
+  environment: DevEnvironment,
+  options: WorkerOptions,
+  rewriteHoists: (code: string, id: string) => string,
+) {
   const cache = getCompileCacheDir()
   const worker = new Worker(new URL('../worker.js', import.meta.url), {
     workerData: options,
@@ -69,6 +73,9 @@ export function createFileWorker(environment: DevEnvironment, options: WorkerOpt
           value = { externalize: runtimeUrl.href, type: 'module' }
         } else if ('file' in value && value.file && /\.(?:cjs|cts)$/.test(value.file)) {
           value = { externalize: pathToFileURL(value.file).href, type: 'commonjs' }
+        } else if ('code' in value && value.code != null) {
+          const code = rewriteHoists(value.code, value.id)
+          if (code !== value.code) value = { ...value, code }
         }
       } else {
         value = (await environment.pluginContainer.resolveId(message.id, message.importer))?.id

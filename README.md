@@ -1,6 +1,6 @@
 # Custom Test Runner
 
-A TypeScript and ESM test runner for Node and React projects. It uses Vite for module resolution and transforms, but does not depend on Vitest. Test files run in isolated workers, with tests inside each file running sequentially.
+A TypeScript and ESM test runner for Node and React projects. It uses Vite for module resolution and Oxc for source transforms, mock hoisting, and inline snapshot updates, but does not depend on Vitest. Test files run in isolated workers, with tests inside each file running sequentially.
 
 See the [Vitest compatibility matrix](./VITEST-COMPATIBILITY.md) for supported APIs and known limits.
 
@@ -96,7 +96,7 @@ pnpm benchmark:upstream
 pnpm benchmark:upstream --suite vite --suite vueuse-unit --samples 3 --workers 2 --output vite-vueuse.md
 ```
 
-The script requires Linux with GNU `time` at `/usr/bin/time`. It benchmarks each checkout's installed Vitest against this runner, with no overlapping suite invocations. By default it runs three samples per runner and writes [BENCHMARKS.md](./BENCHMARKS.md). The report includes wall time, CPU time, peak per-process RSS, sampled peak used V8 heap per isolate, checkout revisions, and test counts. Mismatched counts or failures are reported without a speedup and cause a nonzero exit after the report is written. Use `--help` to list workload names.
+The script requires Linux with GNU `time` at `/usr/bin/time`. It benchmarks each checkout's installed Vitest against this runner, with no overlapping suite invocations. By default it runs three samples per runner and writes [BENCHMARKS.md](./BENCHMARKS.md). The report includes wall time, CPU time, peak per-process RSS, checkout revisions, and test counts. It omits V8 heap sampling because the sampler changes the result of an upstream test. Mismatched counts or failures are reported without a speedup and cause a nonzero exit after the report is written. Use `--help` to list workload names.
 
 Keep the `tanstack-query` and `vue-core` checkouts alongside this project. The benchmark configs reuse upstream transforms and setup without editing the test files. From this project's root, run:
 

@@ -2,6 +2,16 @@
 
 Measured 2026-12-19 after the hoist-detection fast path was added. The measurements use Node v26.15.0 on Linux/x64, with two test workers and the existing upstream compatibility configurations.
 
+## Follow-up: module loading and Oxc
+
+- The evaluator passes Vite's fixed SSR arguments directly. When no mock is queued, active, or being registered, imports use Vite's promise directly instead of allocating a loader closure and adopting its promise.
+- Mock-hoist rewriting uses the Oxc parser and visitor from Rolldown, which Vite also uses. It runs in the parent and shares results across workers for the duration of a run. The cache keeps only the last source and result per module ID, checks the exact transformed source before reuse, and never caches an evaluated namespace. The ordinary-module regex rejection still runs on cache misses.
+- In an in-process graph of 1,000 inlined modules making 100,000 unmocked import calls against a shared dependency, median evaluation time fell from 143.84 ms to 127.80 ms (11.2%). Five alternating samples per build were taken after two warmups per process. This isolates the evaluator and import changes; it does not measure Oxc, worker startup, or end-to-end speed.
+- In five alternating before/after runs of the Zod workload with two workers and a fresh Node compile-cache directory for every run, both builds passed all 2,898 tests each time. Median wall time was essentially unchanged (23.16 s to 23.23 s); median total CPU time fell from 48.43 s to 46.40 s (4.2%). These results do not establish an end-to-end wall-time speedup.
+- Inline snapshot updates also use Oxc. The legacy external snapshot reader still uses Acorn: removing it caused Zod's V8 fast-properties assertion to fail, even though the affected test file did not have a legacy snapshot file.
+
+The original profiles and Vitest comparison below predate these changes. See [BENCHMARKS.md](./BENCHMARKS.md) for the latest upstream comparison.
+
 ## Method
 
 The end-to-end numbers come from:
@@ -138,7 +148,7 @@ Worker message handlers, Vite module requests, and result reporting are below 0.
 
 This is worth keeping because it is a low-risk fast rejection path, but it should not be represented as a proven end-to-end speedup.
 
-## Findings from the refreshed benchmark
+## Findings from the original upstream benchmark
 
 - Custom-runner wall time was lower for Zustand, Zod, and VueUse server in this single run.
 - React Query, Vue reactivity, Vite, and VueUse unit were slower under the custom runner.

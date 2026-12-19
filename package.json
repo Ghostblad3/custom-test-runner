@@ -19,7 +19,6 @@
     "benchmark:upstream": "pnpm build && node benchmarks/upstream.mts"
   },
   "dependencies": {
-    "@babel/parser": "^7.29.0",
     "@jest/expect-utils": "^30.4.0",
     "@sinonjs/fake-timers": "^15.5.0",
     "@types/chai": "^5.2.3",
@@ -32,6 +31,7 @@
     "magic-string": "^0.30.21",
     "picomatch": "^4.0.3",
     "pretty-format": "^30.4.0",
+    "rolldown": "~1.2.14",
     "vite": "8.3.5"
   },
   "peerDependencies": {

@@ -473,17 +473,18 @@ test('renders React with both isolated DOM environments and a Vite alias', async
 })
 
 test('hoists factory mocks above static imports without leaking across files', async (t) => {
-  const { run } = await fixture(t, {
+  const { cwd, run } = await fixture(t, {
     'value.ts': `export const value = 'actual'; export default 'default'`,
     'consumer.ts': `export { value, default } from './value'`,
     'mock.test.ts': `
       import fallback, { value } from './consumer'
       import { expect, test, vi } from 'custom-test-runner'
-      const replacement = vi.hoisted(() => 'mock')
-      vi.mock(import('./value'), async (original) => ({ ...(await original()), value: replacement }))
+      /* ${String.fromCodePoint(0x1f680)} */ const replacement = vi.hoisted(() => 'mock')
+      ;(vi.mock(import('./value'), async (original) => ({ ...(await original()), value: replacement })))
       test('loads mock', () => {
         expect(value).toBe('mock')
         expect(fallback).toBe('default')
+        expect(value).toMatchInlineSnapshot()
       })
     `,
     'plain.test.ts': `
@@ -491,16 +492,31 @@ test('hoists factory mocks above static imports without leaking across files', a
       import { value } from './consumer'
       test('loads actual', async () => {
         expect(value).toBe('actual')
+        expect((await import('./value')).value).toBe('actual')
         vi.doMock(import('./value'), () => ({ value: 'later' }))
-        expect((await import('./value')).value).toBe('later')
+        const [first, second] = await Promise.all([import('./value'), import('./value')])
+        expect(first.value).toBe('later')
+        expect(second).toBe(first)
         vi.doUnmock(import('./value'))
         expect((await import('./value')).value).toBe('actual')
       })
     `,
   })
-  const { stdout, stderr } = await run('--maxWorkers', '2')
+  const { stdout, stderr } = await run('--maxWorkers', '2', '-u')
   assert.equal(stderr, '')
   assert.match(stdout, /2 passed, 0 failed/)
+  const updated = await readFile(join(cwd, 'mock.test.ts'), 'utf8')
+  assert.ok(updated.includes(String.raw`expect(value).toMatchInlineSnapshot("\"mock\"")`))
+})
+
+test('rewrites mock hoists from new Vite source when the module ID is unchanged', async () => {
+  const { createHoistTransform } = await import('../dist/modules/hoists.js')
+  const rewrite = createHoistTransform()
+  const id = '/example.js'
+  const source = (target) => `const value = await __vite_ssr_import__("./value");\nvi.mock("${target}");`
+  assert.ok(rewrite(source('./first'), id).startsWith('vi.mock("./first");\n'))
+  assert.ok(rewrite(source('./second'), id).startsWith('vi.mock("./second");\n'))
+  assert.equal(rewrite('export const value = 42', id), 'export const value = 42')
 })
 
 test('discovers manual mocks beside local modules and at the project root for packages', async (t) => {
@@ -626,11 +642,13 @@ test('consumes conditional mock behaviors without consuming queued fallbacks', a
 
 test('writes snapshots only with update and validates persisted inline and external snapshots', async (t) => {
   const { run, cwd } = await fixture(t, {
-    'snapshot.test.ts': `
+    'snapshot.test.tsx': `
       import { expect, test } from 'custom-test-runner'
+      const component = (label: string) => <span>{label}</span>
       test('writes snapshots', () => {
+        expect(typeof component).toBe('function')
         expect({ answer: 42 }).toMatchSnapshot()
-        expect('inline').toMatchInlineSnapshot()
+        /* ${String.fromCodePoint(0x1f680)} */ expect('inline').toMatchInlineSnapshot(); expect('updated').toMatchInlineSnapshot(\`old\`)
         expect('file value').toMatchFileSnapshot('./output.txt')
         expect(() => { throw new Error('test error') }).toThrowErrorMatchingSnapshot()
       })
@@ -638,10 +656,9 @@ test('writes snapshots only with update and validates persisted inline and exter
   })
   await assert.rejects(run(), { code: 1, stderr: /Missing snapshot/ })
   assert.match((await run('-u')).stdout, /1 passed, 0 failed/)
-  assert.match(
-    await readFile(join(cwd, 'snapshot.test.ts'), 'utf8'),
-    /toMatchInlineSnapshot\("\\"inline\\""\)/,
-  )
+  const updated = await readFile(join(cwd, 'snapshot.test.tsx'), 'utf8')
+  assert.ok(updated.includes(String.raw`expect('inline').toMatchInlineSnapshot("\"inline\"")`))
+  assert.ok(updated.includes(String.raw`expect('updated').toMatchInlineSnapshot("\"updated\"")`))
   assert.equal(await readFile(join(cwd, 'output.txt'), 'utf8'), 'file value')
   assert.match((await run()).stdout, /1 passed, 0 failed/)
 })

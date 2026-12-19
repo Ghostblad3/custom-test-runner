@@ -9,18 +9,19 @@ import {
   createNodeImportMeta,
   normalizeModuleId,
   ssrDynamicImportKey,
+  ssrExportAllKey,
+  ssrExportNameKey,
+  ssrImportMetaKey,
   ssrImportKey,
+  ssrModuleExportsKey,
 } from 'vite/module-runner'
 import { createCommonJsMocks } from './commonjs-mocks.js'
 import { findManualMock } from './manual-mocks.js'
 import { attachModuleMocks, automock } from './vi.js'
-import { rewriteHoists } from './modules/hoists.js'
 
 type Module = Record<string, unknown>
 type Resolve = (id: string, importer: string) => Promise<string>
-type ActiveContext = {
-  dynamicImport: (id: string) => Promise<Module>
-}
+type DynamicImport = (id: string) => Promise<Module>
 
 const AsyncFunction: FunctionConstructor = Object.getPrototypeOf(async () => {}).constructor
 
@@ -40,7 +41,7 @@ export function createModuleLoader(
   const base = new ESModulesEvaluator()
   const require = createRequire(import.meta.url)
   const commonjs = createCommonJsMocks(root)
-  const contexts = new Map<string, ActiveContext>()
+  const contexts = new Map<string, DynamicImport>()
   const registry = new Map<string, MockEntry>()
   const manualPaths = new WeakMap<MockEntry, string>()
   const resolution = new Map<string, Promise<string>>()
@@ -75,9 +76,9 @@ export function createModuleLoader(
   }
 
   function original<T>(id: string, importer: string): Promise<T> {
-    const context = contexts.get(normalize(importer))
-    if (!context) throw new Error(`No module context for ${importer}`)
-    return context.dynamicImport(id) as Promise<T>
+    const dynamicImport = contexts.get(normalize(importer))
+    if (!dynamicImport) throw new Error(`No module context for ${importer}`)
+    return dynamicImport(id) as Promise<T>
   }
 
   function evaluate(entry: MockEntry, load: () => Promise<Module>) {
@@ -114,14 +115,30 @@ export function createModuleLoader(
     async runInlinedModule(context, code, module) {
       const staticImport = context[ssrImportKey]
       const dynamicImport = context[ssrDynamicImportKey]
-      contexts.set(normalize(module.file || module.id), { dynamicImport })
-      context[ssrImportKey] = (id, metadata) =>
-        substitute(id, module.file || module.id, () => staticImport(id, metadata))
-      context[ssrDynamicImportKey] = (id, options) =>
-        substitute(id, module.file || module.id, () => dynamicImport(id, options))
+      const importer = module.file || module.id
+      contexts.set(normalize(importer), dynamicImport)
       // Vite's default evaluator seals the namespace, which prevents spying on live exports.
-      await new AsyncFunction(...Object.keys(context), `"use strict";\n${rewriteHoists(code)}`)(
-        ...Object.values(context),
+      await new AsyncFunction(
+        ssrImportKey,
+        ssrDynamicImportKey,
+        ssrModuleExportsKey,
+        ssrExportAllKey,
+        ssrExportNameKey,
+        ssrImportMetaKey,
+        `"use strict";\n${code}`,
+      )(
+        (id: string, metadata: Parameters<typeof staticImport>[1]) =>
+          pending.length || flushing || registry.size
+            ? substitute(id, importer, () => staticImport(id, metadata))
+            : staticImport(id, metadata),
+        (id: string, options: Parameters<typeof dynamicImport>[1]) =>
+          pending.length || flushing || registry.size
+            ? substitute(id, importer, () => dynamicImport(id, options))
+            : dynamicImport(id, options),
+        context[ssrModuleExportsKey],
+        context[ssrExportAllKey],
+        context[ssrExportNameKey],
+        context[ssrImportMetaKey],
       )
     },
   }
