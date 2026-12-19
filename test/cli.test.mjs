@@ -167,6 +167,37 @@ test('uses native CommonJS interop for generated ESM bundles imported by file UR
   assert.match(stdout, /1 passed, 0 failed/)
 })
 
+test('only skips Vite transforms for file URLs explicitly listed in ssr.external', async (t) => {
+  const { run } = await fixture(t, {
+    'package.json': '{"type":"module"}',
+    'custom-test-runner.config.ts': `
+      export default {
+        ssr: { external: [new URL('./generated.js', import.meta.url).href] },
+        plugins: [{
+          name: 'replace-fixture',
+          transform(code, id) {
+            if (id.endsWith('/generated.js') || id.endsWith('/local.js')) {
+              return code.replace('original', 'transformed')
+            }
+          },
+        }],
+      }
+    `,
+    'import.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      test('native and transformed file URLs', async () => {
+        const generated = new URL('./generated.js', import.meta.url)
+        const local = new URL('./local.js', import.meta.url)
+        expect((await import(generated.href)).default).toBe('original')
+        expect((await import(local.href)).default).toBe('transformed')
+      })
+    `,
+    'generated.js': `export default 'original'`,
+    'local.js': `export default 'original'`,
+  })
+  assert.match((await run()).stdout, /1 passed, 0 failed/)
+})
+
 test('collects nested asynchronous suites after the test module initializes', async (t) => {
   const { run } = await fixture(t, {
     'suites.test.ts': `
@@ -412,6 +443,7 @@ test('reports soft assertion failures and test timeouts', async (t) => {
       test('soft', () => {
         expect.soft(false, 'first failure').toBe(true)
         expect.soft(false, 'second failure').toBe(true)
+        expect.soft(Promise.resolve(false), 'async failure').resolves.toBe(true)
       })
       test('hangs', () => new Promise(() => {}), 25)
     `,
@@ -420,6 +452,7 @@ test('reports soft assertion failures and test timeouts', async (t) => {
     assert.equal(error.code, 1)
     assert.match(error.stderr, /first failure/)
     assert.match(error.stderr, /second failure/)
+    assert.match(error.stderr, /async failure/)
     assert.match(error.stderr, /hangs timed out after 25 ms/)
     assert.match(error.stdout, /0 passed, 2 failed/)
     return true

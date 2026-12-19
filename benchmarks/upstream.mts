@@ -48,7 +48,7 @@ const suites: Suite[] = [
   {
     id: 'vite', repository: 'vite',
     vitest: [...viteFiles, '--config', 'vitest.config.ts'],
-    custom: [...viteFiles, '--config', 'vitest.config.ts', '--vitest-alias'],
+    custom: [...viteFiles, '--config', compat('vite'), '--vitest-alias'],
   },
   ...['server', 'unit'].map((project) => ({
     id: `vueuse-${project}`, repository: 'vueuse',

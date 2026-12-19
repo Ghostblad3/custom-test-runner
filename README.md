@@ -58,6 +58,8 @@ With the alias enabled in a DOM environment, `window` and `globalThis` refer to 
 
 Alias mode also uses Vitest-style snapshot value formatting, including error objects, unnamed functions, and escaped regular expressions. Explicit `file:` URLs to `.mjs` files use Node's native loader for generated bundles that need Node's CommonJS interop.
 
+For prebuilt modules imported by `file:` URL, list the exact URL in `ssr.external` to use Node's native loader without Vite transforms. For example: `ssr: { external: [new URL('./dist/entry.js', import.meta.url).href] }`. Only opt in for modules that do not need Vite transforms or aliases in their dependency graph.
+
 To try an upstream suite without editing its test or setup files, point the built runner at the checkout and pass a separate compatibility config:
 
 ```sh
@@ -85,7 +87,7 @@ This is not a drop-in replacement for the full Vitest runner. It does not provid
 - `pnpm typecheck` checks the runner and its public declarations.
 - `BASELINE_VITEST=/path/to/separate/vitest/vitest.mjs pnpm benchmark` compares median process runtime on one TypeScript file, 100 Node test files, and 20 React test files under each DOM. It alternates runs, uses the same worker limit and DOM dependencies, and fails if any median exceeds the baseline.
 
-The CLI enables Node's compile cache to avoid recompiling dependencies in every isolated worker. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
+The CLI enables Node's compile cache to avoid recompiling dependencies in every isolated worker. Workers flush the cache once when they finish, not between files when reusing a worker. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
 
 ### Upstream compatibility suites
 
@@ -121,7 +123,7 @@ node ../custom-test-runner/dist/cli.js run tests/ --config vitest.config.mts --m
 node ../custom-test-runner/dist/cli.js run packages/zod/src/ --config vitest.root.mjs --maxWorkers 2 --vitest-alias
 ```
 
-For Vite, build the runtime bundle first. This comparison uses selected module-runner, config, environment, logging, transform, and source-map unit tests. Both runners use the upstream `isolate: false` setting.
+For Vite, build the runtime bundle first. This comparison uses selected module-runner, config, environment, logging, transform, and source-map unit tests. Both runners use the upstream `isolate: false` setting. The custom runner's compatibility config externalizes the prebuilt Vite entry by both package name and file URL; Vite source under test still goes through SSR transforms.
 
 ```bash
 # From the Vite checkout

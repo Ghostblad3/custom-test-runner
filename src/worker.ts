@@ -61,7 +61,7 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
     await new Promise<void>((resolve) => realImmediate(resolve))
     for (const error of unhandled)
       results.push({ name: 'unhandled error', status: 'failed', errors: [errorText(error)] })
-    if (results.every((test) => test.status !== 'failed')) await saveSnapshots()
+    if (options.update && results.every((test) => test.status !== 'failed')) await saveSnapshots()
     return results
   } finally {
     process.off('unhandledRejection', rejection)
@@ -135,7 +135,6 @@ async function serve(): Promise<WorkerCompletion> {
         results = [{ name: 'file', status: 'failed', errors: [errorText(error)] }]
         reusable = false
       }
-      flushCompileCache()
       const completion: WorkerCompletion = { kind: 'result', results, reusable }
       if (!reusable) return completion
       command = nextCommand()
@@ -155,7 +154,9 @@ async function serve(): Promise<WorkerCompletion> {
 }
 
 try {
-  port.postMessage(await serve())
+  const completion = await serve()
+  flushCompileCache()
+  port.postMessage(completion)
 } catch (error) {
   port.postMessage({ kind: 'error', error: errorText(error) })
 } finally {

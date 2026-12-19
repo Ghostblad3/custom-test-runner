@@ -17,6 +17,7 @@ export function createFileWorker(
   rewriteHoists: (code: string, id: string) => string,
 ) {
   const cache = getCompileCacheDir()
+  const external = environment.config.resolve.external
   const worker = new Worker(new URL('../worker.js', import.meta.url), {
     workerData: options,
     env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,
@@ -59,12 +60,11 @@ export function createFileWorker(
       if (message.kind === 'fetch') {
         if (message.id === 'custom-test-runner' || (options.vitestAlias && message.id === 'vitest')) {
           value = { externalize: runtimeUrl.href, type: 'module' }
-        } else if (
-          options.vitestAlias &&
-          message.id.startsWith('file://') &&
-          new URL(message.id).pathname.endsWith('.mjs')
-        ) {
-          // Generated upstream bundles need Node's native module interop.
+        } else if (message.id.startsWith('file://') && (
+          (Array.isArray(external) && external.includes(message.id)) ||
+          (options.vitestAlias && new URL(message.id).pathname.endsWith('.mjs'))
+        )) {
+          // Explicit native entry points do not need an SSR transform.
           value = { externalize: message.id, type: 'module' }
         } else {
           value = await environment.fetchModule(message.id, message.importer, message.options)

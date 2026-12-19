@@ -104,7 +104,8 @@ async function runTest(
       const entered: Suite[] = []
       for (const owner of chain) {
         entered.push(owner)
-        await runHooks(owner, 'beforeEach', errors, options.hookTimeout)
+        if (owner.hooks.beforeEach.length)
+          await runHooks(owner, 'beforeEach', errors, options.hookTimeout)
         if (errors.length) break
       }
 
@@ -117,7 +118,8 @@ async function runTest(
       }
 
       for (const owner of entered.reverse()) {
-        await runHooks(owner, 'afterEach', errors, options.hookTimeout)
+        if (owner.hooks.afterEach.length)
+          await runHooks(owner, 'afterEach', errors, options.hookTimeout)
       }
       scope.acceptingCleanup = false
       for (const callback of scope.finished.reverse()) {
@@ -125,9 +127,11 @@ async function runTest(
           errors.push(error),
         )
       }
-      await within(() => Promise.all(scope.pending), options.testTimeout, name).catch((error) =>
-        errors.push(error),
-      )
+      if (scope.pending.length) {
+        await within(() => Promise.all(scope.pending), options.testTimeout, name).catch((error) =>
+          errors.push(error),
+        )
+      }
       errors.push(...scope.softErrors, ...jestExpect.extractExpectedAssertionsErrors().map((item) => item.error))
       errors.push(...(jestExpect.getState().suppressedErrors ?? []))
     })

@@ -34,6 +34,29 @@ On the Vite workload, the parent profile was dominated by Vite's own SSR transfo
 
 The original profiles and Vitest comparison below predate these changes. See [BENCHMARKS.md](./BENCHMARKS.md) for the full upstream matrix.
 
+## Follow-up: native loading and repeated runner work
+
+A fresh Vite workload profile again pointed to SSR transforms in the parent (AST conversion and tokenization) and `runInlinedModule` in the workers (compilation and sampled heap allocations). The workload reached the same prebuilt Vite entry both through a bare `vite` import and through an explicit `file:` URL. Externalizing the package alone still left the file-URL path going through SSR. The compatibility config now externalizes both paths. This is opt-in: unlisted file URLs still use Vite as before.
+
+The runner also stops creating timeout promises for empty async-assertion queues and awaiting empty per-test hook lists. It resolves report paths once per file and flushes the Node compile cache once per worker, not once per file.
+
+| Workload | Custom before (wall / peak RSS) | Custom after (wall / peak RSS) | Vitest alongside after (wall / peak RSS) |
+| --- | ---: | ---: | ---: |
+| Vite | 3.13 s / 712.2 MiB | 2.33 s / 631.3 MiB | 1.58 s / 262.0 MiB |
+| VueUse server | 0.72 s / 247.9 MiB | 0.78 s / 253.0 MiB | 0.66 s / 180.5 MiB |
+
+Medians of three before and five after samples, with two workers and a fresh Node compile-cache directory for each invocation. Both runners passed all 161 Vite tests and both VueUse server tests in every run. Vite improved by 26% in wall time and 11% in peak RSS but is still behind Vitest. The changes did not establish an improvement on the startup-heavy VueUse server workload. RSS is not JavaScript heap usage.
+
+For a separate heap check, the same custom build ran the Vite workload three times per config with `node --trace-gc-nvp`, alternating the upstream config and the native-loading config. All 161 tests passed each time. Based on V8's `start_object_size` at each GC, the median largest observed heap in any one isolate fell from 107.7 MiB to 68.3 MiB (37%); in the parent isolate it fell from 107.7 MiB to 61.2 MiB. These are pre-GC heap observations, not a simultaneous sum across isolates or a Vitest heap comparison.
+
+The full matrix in [BENCHMARKS.md](./BENCHMARKS.md) was regenerated with three samples per runner and matching counts everywhere. The custom runner is faster on Zod (1.46x), VueUse unit (1.09x), Vue reactivity (1.05x) and React Query (1.03x), tied on Zustand (3.43 s vs 3.41 s), and slower on Vite (0.75x) and VueUse server (0.80x). Peak RSS is still 1.1x–3.6x Vitest's on every workload.
+
+A separate, uninstrumented Zod check passed all 2,898 tests on each runner: 23.61 s custom versus 30.95 s Vitest in one sample. It verifies parity, not a before/after speedup.
+
+```sh
+pnpm benchmark:upstream --suite vite --suite vueuse-server --samples 5 --workers 2 --output /tmp/runner-follow-up.md
+```
+
 ## Method
 
 The end-to-end numbers come from:

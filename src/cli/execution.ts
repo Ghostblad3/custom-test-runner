@@ -1,4 +1,4 @@
-import type { DevEnvironment, ViteDevServer } from 'vite'
+import type { ViteDevServer } from 'vite'
 import type { Environment, TestConfig } from '../config.js'
 import type { TestResult } from '../runner.js'
 import { readFile } from 'node:fs/promises'
@@ -100,9 +100,10 @@ function createWorkerOptions(options: ExecutionOptions, environment: Environment
 export function reportResults(root: string, files: string[], results: TestResult[][]): void {
   const counts = { passed: 0, failed: 0, skipped: 0, todo: 0 }
   for (const [index, cases] of results.entries()) {
+    const file = relative(root, files[index]).replaceAll('\\', '/')
     for (const result of cases) {
       counts[result.status]++
-      const line = `${result.status} ${relative(root, files[index]).replaceAll('\\', '/')} > ${result.name}\n`
+      const line = `${result.status} ${file} > ${result.name}\n`
       if (result.errors) process.stderr.write(`${line}${result.errors.join('\n')}\n`)
       else process.stdout.write(line)
     }
