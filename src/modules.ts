@@ -16,7 +16,7 @@ import {
   ssrModuleExportsKey,
 } from 'vite/module-runner'
 import { createCommonJsMocks } from './commonjs-mocks.js'
-import { findManualMock } from './manual-mocks.js'
+import { createManualMockFinder } from './manual-mocks.js'
 import { attachModuleMocks, automock } from './vi.js'
 
 type Module = Record<string, unknown>
@@ -40,7 +40,8 @@ export function createModuleLoader(
 ) {
   const base = new ESModulesEvaluator()
   const require = createRequire(import.meta.url)
-  const commonjs = createCommonJsMocks(root)
+  const findMock = createManualMockFinder()
+  const commonjs = createCommonJsMocks(root, findMock)
   const contexts = new Map<string, DynamicImport>()
   const registry = new Map<string, MockEntry>()
   const manualPaths = new WeakMap<MockEntry, string>()
@@ -92,7 +93,7 @@ export function createModuleLoader(
 
   function registerEsm(id: string, key: string, entry: MockEntry) {
     if (!entry.factory && !entry.spy) {
-      const manual = findManualMock(root, id, key)
+      const manual = findMock(root, id, key)
       if (manual) manualPaths.set(entry, manual)
     }
     registry.set(key, entry)

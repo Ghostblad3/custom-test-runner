@@ -4,7 +4,6 @@ import { createRequire, isBuiltin, registerHooks } from 'node:module'
 import { resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { types } from 'node:util'
-import { findManualMock } from './manual-mocks.js'
 import { automock } from './vi.js'
 
 const factoryKey = 'custom-test-runner.require-mock'
@@ -23,7 +22,10 @@ interface Rule {
   registration: string
 }
 
-export function createCommonJsMocks(root: string) {
+export function createCommonJsMocks(
+  root: string,
+  findManualMock: (root: string, id: string, actual: string, native?: boolean) => string | undefined,
+) {
   const rules = new Map<string, Rule>()
   const virtual = new Map<string, Rule>()
   const bypass = new Set<string>()
