@@ -13,7 +13,7 @@ function entryOf(root: string, environment: BundledEnvironment): string | undefi
   catch { return undefined }
 }
 
-/** Cache location, keyed by the jsdom installation and its entry file's modification time. */
+/** Cache location, keyed by the DOM library installation and its entry file's modification time. */
 function bundlePath(entry: string, environment: BundledEnvironment): string {
   const key = createHash('sha1').update(entry).update(String(statSync(entry).mtimeMs)).digest('hex').slice(0, 16)
 
