@@ -42,7 +42,7 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
   if (values.help) return undefined
   const root = resolve(typeof values.root === 'string' ? values.root : process.cwd())
   let environment = typeof values.environment === 'string' ? values.environment : undefined
-  if (!environment) {
+  {
     const candidates = typeof values.config === 'string'
       ? [resolve(root, values.config)]
       : configNames.flatMap((name) => extensions.map((extension) => resolve(root, `${name}.${extension}`)))
@@ -50,7 +50,7 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
       let text: string
       try { text = readFileSync(path, 'utf8') }
       catch { continue }
-      environment = /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
+      environment ??= /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
       break
     }
   }

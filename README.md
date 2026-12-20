@@ -31,6 +31,8 @@ By default (`test.isolate: true`), every test file runs in a fresh worker, even 
 
 Install `jsdom` or `happy-dom` separately when using that environment. Node is the default. Override the environment for a file with `// @custom-test-runner-environment happy-dom`; existing `@vitest-environment` annotations also work. The runner reads `custom-test-runner.config.*` first and otherwise uses `vite.config.*`. Keep your Vite plugins, aliases, and other shared settings in the config the runner loads. A separate runner config does not automatically merge with the app config.
 
+The jsdom and happy-dom environments load the DOM library from a single-file bundle cached in the OS temp directory, which cuts per-worker startup (about 12% less CPU on a 130-file jsdom suite; happy-dom's import drops from about 125 ms to about 35 ms per worker). The first run builds the bundle in the background and may be slightly slower; later runs use it. If the bundle can't be built or loaded the runner falls back to the normal import.
+
 ## Migrate a suite
 
 | Area | What to change |

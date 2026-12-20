@@ -46,26 +46,36 @@ function resolveEnvironment(root: string, environment: string): string {
   return pathToFileURL(require.resolve(environment)).href
 }
 
+/** Imports the DOM library, preferring the cached bundle when already built. */
+async function importEnvironment(root: string, environment: string) {
+  // Loaded lazily: extra startup modules change worker heap layout, which V8-sensitive tests can notice.
+  const bundle = environment === 'jsdom' || environment === 'happy-dom' ? (await import('./dom-bundle.js')).findDomBundle(root, environment) : undefined
+  if (bundle) {
+    try {
+      const dom = await import(bundle)
+      return dom.JSDOM || dom.Window ? dom : dom.default
+    }
+    catch {}
+  }
+  return import(resolveEnvironment(root, environment))
+}
+
 /** Imports the DOM library early so the later setup finds it in the module cache. */
 export function preloadEnvironment(root: string, environment: Environment): void {
   if (environment === 'node') return
-  try {
-    import(resolveEnvironment(root, environment)).catch(() => {})
-  }
-  catch {}
+  importEnvironment(root, environment).catch(() => {})
 }
 
 export async function setupEnvironment(options: WorkerOptions) {
   const { environment, environmentOptions, root } = options
   if (environment === 'node') return () => {}
-  let url: string
+  let dom: Awaited<ReturnType<typeof importEnvironment>>
   try {
-    url = resolveEnvironment(root, environment)
+    dom = await importEnvironment(root, environment)
   }
   catch (error) {
     throw new Error(`Install ${environment} in the test project to use the ${environment} environment`, { cause: error })
   }
-  const dom = await import(url)
   const config = { url: 'http://localhost:3000/', ...environmentOptions?.[environment] }
   const window: DOMWindow = environment === 'jsdom'
     ? new dom.JSDOM('', { pretendToBeVisual: true, ...config }).window

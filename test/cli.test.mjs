@@ -505,6 +505,27 @@ test('renders React with both isolated DOM environments and a Vite alias', async
   assert.match(stdout, /3 passed, 0 failed/)
 })
 
+for (const environment of ['jsdom', 'happy-dom']) {
+  test(`loads ${environment} from the cached bundle`, async (t) => {
+    const { run } = await fixture(t, {
+      'dom.test.ts': `
+        import { expect, test } from 'custom-test-runner'
+        test('computes styles', () => {
+          document.body.innerHTML = '<p style="display:none">x</p>'
+          expect(getComputedStyle(document.querySelector('p')).display).toBe('none')
+          expect(typeof XMLHttpRequest).toBe('function')
+        })
+      `,
+    })
+    // The first run builds the bundle in the background; the second one loads it.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { stdout, stderr } = await run('--environment', environment)
+      assert.equal(stderr, '')
+      assert.match(stdout, /1 passed, 0 failed/)
+    }
+  })
+}
+
 test('hoists factory mocks above static imports without leaking across files', async (t) => {
   const { cwd, run } = await fixture(t, {
     'value.ts': `export const value = 'actual'; export default 'default'`,

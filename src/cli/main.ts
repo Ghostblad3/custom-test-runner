@@ -44,6 +44,8 @@ export async function main(prewarmed?: PrewarmedWorker) {
   const root = resolve(cwd, values.root ? '.' : (viteConfig.root ?? '.'))
   const mode = values.environment ?? test.environment ?? 'node'
   if (!isEnvironment(mode)) throw new Error(`Unsupported test environment: ${mode}`)
+  // Built in the background: workers use the bundle once it exists, so the first run is not delayed.
+  if ((mode === 'jsdom' || mode === 'happy-dom')) void import('../dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
   const workers = positiveInt(
     values.maxWorkers ?? test.maxWorkers,
     'maxWorkers',
