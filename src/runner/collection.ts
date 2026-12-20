@@ -19,8 +19,11 @@ export function collect(): Suite {
   if (assertions.getStore()) {
     throw new Error('Tests and hooks must be registered during collection')
   }
+
   const scope = taskScope.getStore()
+
   if (!scope) throw new Error('Tests and hooks must be registered in a test file or setup file')
+
   return scope
 }
 

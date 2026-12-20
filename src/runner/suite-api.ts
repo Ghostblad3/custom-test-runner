@@ -7,6 +7,7 @@ import { modifiers } from './modifiers.js'
 function registerSuite(mode: Mode) {
   return (name: string, body?: Callback) => {
     const parent = collect()
+
     parent.children.push(createSuite(name, mode, parent, mode === 'todo' ? undefined : body))
   }
 }
@@ -28,6 +29,8 @@ export const afterAll = hook('afterAll')
 /** Registers cleanup to run after afterEach hooks, in reverse registration order. */
 export function onTestFinished(callback: TestCallback): void {
   const scope = assertions.getStore()
+
   if (!scope?.acceptingCleanup) throw new Error('onTestFinished must be registered during a test')
+
   scope.finished.push(callback)
 }

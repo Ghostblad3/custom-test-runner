@@ -7,8 +7,10 @@ export function modifiers<R extends (name: string, body?: Callback, timeout?: nu
 ) {
   const create = (mode: Mode) => {
     const call = register(mode)
+
     return Object.assign(call, { each: each(call) })
   }
+
   return Object.assign(create('run'), {
     skip: create('skip'),
     skipIf: (condition: boolean) => create(condition ? 'skip' : 'run'),

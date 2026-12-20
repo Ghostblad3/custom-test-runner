@@ -23,6 +23,7 @@ export async function main(prewarmed?: PrewarmedWorker) {
       help: { type: 'boolean', short: 'h' },
     },
   })
+
   if (values.help) {
     process.stdout.write(
       'Usage: custom-test-runner [run] [file-filter...] [--root DIR] [--config FILE]\n' +
@@ -32,20 +33,26 @@ export async function main(prewarmed?: PrewarmedWorker) {
         '  --environment node|jsdom|happy-dom\n' +
         '  --maxWorkers NUMBER\n',
     )
+
     return
   }
+
   process.env.NODE_ENV ??= 'test'
   const cwd = resolve(values.root ?? process.cwd())
   const config = await loadConfig(cwd, values.config)
   const { test = {}, ...viteConfig } = config
   const isolate = test.isolate ?? true
+
   if (typeof isolate !== 'boolean') throw new TypeError('isolate must be a boolean')
+
   const vitestAlias = values['vitest-alias'] ?? test.vitestAlias ?? false
   const root = resolve(cwd, values.root ? '.' : (viteConfig.root ?? '.'))
   const mode = values.environment ?? test.environment ?? 'node'
+
   if (!isEnvironment(mode)) throw new Error(`Unsupported test environment: ${mode}`)
   // Built in the background: workers use the bundle once it exists, so the first run is not delayed.
   if ((mode === 'jsdom' || mode === 'happy-dom')) void import('../dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
+
   const workers = positiveInt(
     values.maxWorkers ?? test.maxWorkers,
     'maxWorkers',
@@ -53,10 +60,14 @@ export async function main(prewarmed?: PrewarmedWorker) {
   )
   const testTimeout = positiveInt(test.testTimeout, 'testTimeout', 5000)
   const hookTimeout = positiveInt(test.hookTimeout, 'hookTimeout', 10000)
+
   if (values.testNamePattern !== undefined) new RegExp(values.testNamePattern)
+
   const filters = positionals[0] === 'run' ? positionals.slice(1) : positionals
   const files = await discoverTestFiles(root, test.include, test.exclude, filters)
+
   if (!files.length) throw new Error(`No test files found in ${root}`)
+
   const setup = resolveSetupFiles(root, test.setupFiles)
 
   const overrides = createViteOverrides(root, vitestAlias, test.server?.deps?.inline)
@@ -74,5 +85,6 @@ export async function main(prewarmed?: PrewarmedWorker) {
     testTimeout,
     hookTimeout,
   }, prewarmed)
+
   reportResults(root, files, results)
 }

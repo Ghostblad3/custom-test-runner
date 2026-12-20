@@ -10,34 +10,45 @@ import { errorText, runCollected, withCollection, within } from './runner.js'
 import { configureSnapshots, saveSnapshots } from './snapshots.js'
 
 if (!parentPort) throw new Error('Test worker requires a parent port')
+
 const port = parentPort
 let options!: WorkerOptions
 let initialize: (value: WorkerOptions) => void
 const initialized = new Promise<WorkerOptions>((resolve) => { initialize = resolve })
 // Start loading the DOM library while the parent is still starting Vite.
 const prewarm: WorkerPrewarm | undefined = workerData
+
 if (prewarm) preloadEnvironment(prewarm.root, prewarm.environment)
+
 let sequence = 0
 const replies = new Map<
   number,
   { resolve(value: FetchResult | string): void; reject(error: Error): void }
 >()
 let receiveCommand: (command: WorkerCommand) => void
+
 function nextCommand() {
   return new Promise<WorkerCommand>((resolve) => { receiveCommand = resolve })
 }
+
 port.on('message', (message: ParentMessage) => {
   if (message.kind === 'init') {
     initialize(message.options)
+
     return
   }
   if (message.kind !== 'response') {
     receiveCommand(message)
+
     return
   }
+
   const waiter = replies.get(message.sequence)
+
   if (!waiter) return
+
   replies.delete(message.sequence)
+
   if ('error' in message) waiter.reject(new Error(message.error))
   else waiter.resolve(message.value)
 })
@@ -51,26 +62,36 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
   }
   const rejection = capture('unhandledRejection')
   const exception = capture('uncaughtException')
+
   process.on('unhandledRejection', rejection)
   process.on('uncaughtException', exception)
+
   try {
     await configureSnapshots(file, options.update, options.vitestAlias)
     const results = await withCollection(async () => {
-      for (const path of options.setup) {
+      for (let i = 0, n = options.setup.length; i < n; i++) {
+        const path = options.setup[i]
+
         await within(() => runner.importEntry(path, !options.isolate), options.hookTimeout, `Setup file ${path}`)
       }
+
       await within(
         () => runner.importEntry(file, !options.isolate),
         options.hookTimeout,
         `Collection of ${file}`,
       )
+
       return runCollected(options)
     })
+
     api.vi.useRealTimers()
     await new Promise<void>((resolve) => realImmediate(resolve))
-    for (const error of unhandled)
-      results.push({ name: 'unhandled error', status: 'failed', errors: [errorText(error)] })
+
+    for (let i = 0, n = unhandled.length; i < n; i++)
+      results.push({ name: 'unhandled error', status: 'failed', errors: [errorText(unhandled[i])] })
+
     if (options.update && results.every((test) => test.status !== 'failed')) await saveSnapshots()
+
     return results
   } finally {
     process.off('unhandledRejection', rejection)
@@ -81,21 +102,26 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
 
 async function serve(): Promise<WorkerCompletion> {
   let command = nextCommand()
+
   options = await initialized
   const teardown = await setupEnvironment(options)
   let runner: ReturnType<typeof createModuleLoader> | undefined
   let alias: ReturnType<typeof registerHooks> | undefined
+
   try {
     const modules = createModuleLoader(
       options.root,
       (message) =>
         new Promise((resolve, reject) => {
           const id = sequence++
+
           replies.set(id, { resolve, reject })
           port.postMessage({ ...message, sequence: id })
         }),
     )
+
     runner = modules
+
     if (options.vitestAlias) {
       alias = registerHooks({
         resolve(specifier, context, nextResolve) {
@@ -107,6 +133,7 @@ async function serve(): Promise<WorkerCompletion> {
               shortCircuit: true,
             }
           }
+
           return nextResolve(specifier, context)
         },
       })
@@ -134,19 +161,26 @@ async function serve(): Promise<WorkerCompletion> {
         })
       }
     }
+
     while (true) {
       const request = await command
+
       if (request.kind === 'close') return { kind: 'closed' }
+
       let results: TestResult[]
       let reusable = !options.isolate
+
       try {
         results = await runFile(request.file, modules)
       } catch (error) {
         results = [{ name: 'file', status: 'failed', errors: [errorText(error)] }]
         reusable = false
       }
+
       const completion: WorkerCompletion = { kind: 'result', results, reusable }
+
       if (!reusable) return completion
+
       command = nextCommand()
       port.postMessage(completion)
     }
@@ -165,6 +199,7 @@ async function serve(): Promise<WorkerCompletion> {
 
 try {
   const completion = await serve()
+
   flushCompileCache()
   port.postMessage(completion)
 } catch (error) {

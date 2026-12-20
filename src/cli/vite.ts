@@ -23,8 +23,10 @@ export function createViteOverrides(
           name: 'custom-test-runner:node-conditions',
           configEnvironment(name, { resolve }) {
             if (name !== 'ssr') return
+
             const conditions = resolve?.conditions
             const externalConditions = resolve?.externalConditions
+
             return {
               resolve: {
                 conditions: conditions && !conditions.includes('node') ? ['node'] : undefined,

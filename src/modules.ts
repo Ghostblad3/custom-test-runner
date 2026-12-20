@@ -53,22 +53,27 @@ export function createModuleLoader(
     const importer = normalize(from)
     const key = `${importer}\0${id}`
     let result = resolution.get(key)
+
     if (!result) {
       result = request({ kind: 'resolve', id, importer }).then((path) => {
         if (typeof path !== 'string') throw new Error(`Unexpected resolution for ${id}`)
+
         return normalize(path)
       })
       resolution.set(key, result)
     }
+
     return result
   }
 
   async function flush() {
     if (flushing) await flushing
     if (!pending.length) return
+
     flushing = (async () => {
       while (pending.length) await pending.shift()?.()
     })()
+
     try {
       await flushing
     } finally {
@@ -78,15 +83,20 @@ export function createModuleLoader(
 
   function original<T>(id: string, importer: string): Promise<T> {
     const dynamicImport = contexts.get(normalize(importer))
+
     if (!dynamicImport) throw new Error(`No module context for ${importer}`)
+
     return dynamicImport(id) as Promise<T>
   }
 
   function evaluate(entry: MockEntry, load: () => Promise<Module>) {
     return (entry.result ??= Promise.resolve().then(async () => {
       if (entry.factory) return entry.factory(load)
+
       const manual = manualPaths.get(entry)
+
       if (manual) return runner.import(manual)
+
       return automock(await load(), entry.spy ?? false)
     }))
   }
@@ -94,19 +104,26 @@ export function createModuleLoader(
   function registerEsm(id: string, key: string, entry: MockEntry) {
     if (!entry.factory && !entry.spy) {
       const manual = findMock(root, id, key)
+
       if (manual) manualPaths.set(entry, manual)
     }
+
     registry.set(key, entry)
   }
 
   async function substitute<T>(id: string, importer: string, real: () => Promise<T>) {
     if (pending.length || flushing) await flush()
     if (!registry.size || id === 'custom-test-runner') return real()
+
     const entry = registry.get(await resolve(id, importer))
+
     if (!entry) return real()
+
     const mock = await evaluate(entry, () => real() as Promise<Module>)
+
     if (typeof mock !== 'object' || mock === null)
       throw new TypeError(`Mock for ${id} must return an object`)
+
     return mock as T
   }
 
@@ -117,6 +134,7 @@ export function createModuleLoader(
       const staticImport = context[ssrImportKey]
       const dynamicImport = context[ssrDynamicImportKey]
       const importer = module.file || module.id
+
       contexts.set(normalize(importer), dynamicImport)
       // Vite's default evaluator seals the namespace, which prevents spying on live exports.
       await new AsyncFunction(
@@ -147,14 +165,18 @@ export function createModuleLoader(
     async invoke(payload) {
       if (payload.type !== 'custom' || payload.event !== 'vite:invoke')
         throw new Error('Unexpected Vite transport payload')
+
       const { name, data } = payload.data
+
       if (name === 'getBuiltins') {
         return { result: [...builtinModules, { type: 'RegExp', source: '^node:', flags: '' }] }
       }
       if (name === 'fetchModule') {
         const [id, importer, options] = data
+
         return { result: await request({ kind: 'fetch', id, importer, options }) }
       }
+
       throw new Error(`Unknown Vite transport method: ${name}`)
     },
   }
@@ -162,11 +184,13 @@ export function createModuleLoader(
     { transport, hmr: false, createImportMeta: createNodeImportMeta },
     evaluator,
   )
+
   attachModuleMocks({
     register(id, importer, entry) {
       commonjs.register(id, normalize(importer), entry)
       pending.push(async () => {
         const key = await resolve(id, importer)
+
         if (entry) registerEsm(id, key, entry)
         else registry.delete(key)
       })
@@ -179,26 +203,33 @@ export function createModuleLoader(
       await flush()
       const key = await resolve(id, importer)
       const entry = registry.get(key) ?? {}
+
       registerEsm(id, key, entry)
+
       return evaluate(entry, () => original<Module>(id, importer)) as Promise<T>
     },
     reset() {
       runner.clearCache()
     },
   })
+
   return {
     async importEntry(path: string, refresh: boolean) {
       if (refresh) {
         if (/\.(?:cjs|cts)$/.test(path)) {
           const entry = require.resolve(path)
+
           delete require.cache[entry]
           require(entry)
+
           return
         }
+
         for (const module of runner.evaluatedModules.getModulesByFile(normalizeModuleId(path)) ?? []) {
           runner.evaluatedModules.invalidateModule(module)
         }
       }
+
       await runner.import(path)
     },
     async close() {

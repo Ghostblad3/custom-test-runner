@@ -53,6 +53,7 @@ type RuntimeExpect = {
 
 function customMessage(error: unknown, message?: string) {
   if (message === undefined || !(error instanceof Error)) return error
+
   return new Error(message, { cause: error })
 }
 
@@ -68,21 +69,26 @@ function assertProxy(jest: object, chai: () => object, soft: boolean, message?: 
   function failed(error: unknown) {
     const detail = customMessage(error, message)
     const context = assertions.getStore()
+
     if (!soft) throw detail
     if (!context)
       throw new Error('expect.soft must be used inside a running test', { cause: detail })
+
     context.softErrors.push(detail)
   }
 
   return new Proxy(jest, {
     get(target, prop) {
       if (prop === 'then') return undefined
+
       prop = matcherKey(prop)
+
       if (prop === 'not' && prop in target)
         return assertProxy(
           Object(Reflect.get(target, prop)),
           () => {
             const inverse = Reflect.get(chai(), prop)
+
             return inverse && typeof inverse === 'object' ? inverse : nullChai
           },
           soft,
@@ -91,23 +97,31 @@ function assertProxy(jest: object, chai: () => object, soft: boolean, message?: 
       if ((prop === 'resolves' || prop === 'rejects') && prop in target) {
         return assertProxy(Object(Reflect.get(target, prop)), () => nullChai, soft, message)
       }
+
       const owner = prop in target ? target : chai()
+
       try {
         const method = Reflect.get(owner, prop)
+
         if (typeof method === 'function') {
           if (!soft && message === undefined) {
             return owner === target
               ? method
               : new Proxy(method, { apply: (fn, _, args) => Reflect.apply(fn, owner, args) })
           }
+
           return (...args: unknown[]) => {
             try {
               const result = Reflect.apply(method, owner, args)
+
               if (result instanceof Promise) {
                 const pending = result.catch(failed)
+
                 if (soft) assertions.getStore()?.pending.push(pending)
+
                 return pending
               }
+
               return result
             } catch (error) {
               return failed(error)
@@ -117,6 +131,7 @@ function assertProxy(jest: object, chai: () => object, soft: boolean, message?: 
         if (owner !== target && method && typeof method === 'object') {
           return assertProxy({}, () => method, soft, message)
         }
+
         return method
       } catch (error) {
         return failed(error)
@@ -129,6 +144,7 @@ const nullChai = Object.create(null) as object
 
 function wrap(value: unknown, soft: boolean, message?: string) {
   let chai: object | undefined
+
   return assertProxy(jestExpect(value), () => (chai ??= chaiExpect(value)), soft, message)
 }
 
@@ -140,12 +156,15 @@ function poll(callback: () => unknown, options: PollOptions = {}) {
         get(_, key) {
           if (key === 'not') return proxy(!negate)
           if (key === 'then') return undefined
+
           key = matcherKey(key)
+
           return (...args: unknown[]) =>
             waitForResult(async () => {
               const assertion = jestExpect(await callback())
               const owner = negate ? assertion.not : assertion
               const matcher = Reflect.get(owner, key)
+
               if (
                 typeof matcher !== 'function' ||
                 key === 'toThrow' ||
@@ -153,6 +172,7 @@ function poll(callback: () => unknown, options: PollOptions = {}) {
               ) {
                 throw new TypeError(`Unsupported poll matcher: ${String(key)}`)
               }
+
               await Reflect.apply(matcher, owner, args)
             }, {
               ...options,
@@ -161,6 +181,7 @@ function poll(callback: () => unknown, options: PollOptions = {}) {
         },
       },
     )
+
   return proxy(false)
 }
 
@@ -180,8 +201,10 @@ const staticMethods = {
       $$typeof: Symbol.for('jest.asymmetricMatcher'),
       asymmetricMatch(value: unknown) {
         const result = schema['~standard'].validate(value)
+
         if (result instanceof Promise)
           throw new Error('schemaMatching requires a synchronous validator')
+
         return !!result && typeof result === 'object' && !('issues' in result && result.issues)
       },
       toAsymmetricMatcher: () => 'SchemaMatching',
@@ -195,5 +218,6 @@ const runtime = Object.assign(
   jestExpect,
   staticMethods,
 )
+
 export const expect = runtime as Omit<Expect, keyof RuntimeExpect> & RuntimeExpect
 export { assert, should }

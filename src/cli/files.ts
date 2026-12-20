@@ -16,12 +16,14 @@ export async function discoverTestFiles(
     typeof extraExclude === 'string' ? [extraExclude] : extraExclude ?? []
   const exclude = picomatch([...defaultExclude, ...configuredExcludes], { dot: true })
   const files: string[] = []
+
   for await (const path of glob(include ?? defaultInclude, {
     cwd: root,
     exclude: (entry) =>
       exclude(`${entry.replaceAll('\\', '/')}/`) || exclude(entry.replaceAll('\\', '/')),
   })) {
     const normalized = path.replaceAll('\\', '/')
+
     if (
       !exclude(normalized) &&
       (!filters.length ||
@@ -30,6 +32,7 @@ export async function discoverTestFiles(
       files.push(resolve(root, path))
     }
   }
+
   return files.sort()
 }
 

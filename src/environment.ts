@@ -22,27 +22,37 @@ function bridgeEventSignals(window: DOMWindow) {
   const prototype = window.EventTarget.prototype
   const original = prototype.addEventListener
   const signals = new WeakMap<AbortSignal, AbortSignal>()
+
   prototype.addEventListener = function (type, listener, options) {
     const config = typeof options === 'object' ? options : undefined
     const signal = config?.signal
+
     if (config && signal instanceof AbortSignal) {
       let compatible = signals.get(signal)
+
       if (!compatible) {
         const controller = new window.AbortController()
+
         compatible = controller.signal
+
         if (signal.aborted) controller.abort(signal.reason)
         else signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true })
+
         signals.set(signal, compatible)
       }
+
       options = { capture: config.capture, once: config.once, passive: config.passive, signal: compatible }
     }
+
     return original.call(this, type, listener, options)
   }
+
   return () => { prototype.addEventListener = original }
 }
 
 function resolveEnvironment(root: string, environment: string): string {
   const require = createRequire(resolve(root, 'package.json'))
+
   return pathToFileURL(require.resolve(environment)).href
 }
 
@@ -50,32 +60,40 @@ function resolveEnvironment(root: string, environment: string): string {
 async function importEnvironment(root: string, environment: string) {
   // Loaded lazily: extra startup modules change worker heap layout, which V8-sensitive tests can notice.
   const bundle = environment === 'jsdom' || environment === 'happy-dom' ? (await import('./dom-bundle.js')).findDomBundle(root, environment) : undefined
+
   if (bundle) {
     try {
       const dom = await import(bundle)
+
       return dom.JSDOM || dom.Window ? dom : dom.default
     }
     catch {}
   }
+
   return import(resolveEnvironment(root, environment))
 }
 
 /** Imports the DOM library early so the later setup finds it in the module cache. */
 export function preloadEnvironment(root: string, environment: Environment): void {
   if (environment === 'node') return
+
   importEnvironment(root, environment).catch(() => {})
 }
 
 export async function setupEnvironment(options: WorkerOptions) {
   const { environment, environmentOptions, root } = options
+
   if (environment === 'node') return () => {}
+
   let dom: Awaited<ReturnType<typeof importEnvironment>>
+
   try {
     dom = await importEnvironment(root, environment)
   }
   catch (error) {
     throw new Error(`Install ${environment} in the test project to use the ${environment} environment`, { cause: error })
   }
+
   const config = { url: 'http://localhost:3000/', ...environmentOptions?.[environment] }
   const window: DOMWindow = environment === 'jsdom'
     ? new dom.JSDOM('', { pretendToBeVisual: true, ...config }).window
@@ -83,27 +101,36 @@ export async function setupEnvironment(options: WorkerOptions) {
   const nativeFetch = options.vitestAlias && environment === 'jsdom'
   const restoreEvents = nativeFetch ? bridgeEventSignals(window) : undefined
   const previous = new Map<string, PropertyDescriptor | undefined>()
+
   function define(key: string, value: PropertyDescriptor) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+
     if (descriptor && !descriptor.configurable) return
+
     previous.set(key, descriptor)
     Object.defineProperty(globalThis, key, { configurable: true, ...value })
   }
+
   try {
     const testWindow = options.vitestAlias ? globalThis : window
-    for (const key of ['window', 'self', 'top', 'parent']) {
-      define(key, { value: testWindow, writable: true })
-    }
+    const windowKeys = ['window', 'self', 'top', 'parent']
+
+    for (let i = 0; i < 4; i++) define(windowKeys[i], { value: testWindow, writable: true })
+
     const keys = new Set<string>()
+
     for (let object = window; object && object !== Object.prototype; object = Object.getPrototypeOf(object)) {
       for (const key of Object.getOwnPropertyNames(object)) keys.add(key)
     }
+
     for (const key of keys) {
       if (nativeFetch && nativeFetchGlobals.has(key) && key in globalThis) continue
       if (skip.has(key) || (key in globalThis && !preferWindow.has(key))) continue
+
       define(key, {
         get: () => {
           const value = Reflect.get(window, key)
+
           return typeof value === 'function' && /^[a-z]/.test(key) ? value.bind(window) : value
         },
         set: value => { Reflect.set(window, key, value) },
@@ -112,14 +139,17 @@ export async function setupEnvironment(options: WorkerOptions) {
   }
   catch (error) {
     teardown()
+
     throw error
   }
+
   return teardown
 
   function teardown() {
     try { window.close() }
     finally {
       restoreEvents?.()
+
       for (const [key, descriptor] of previous) {
         if (descriptor) Object.defineProperty(globalThis, key, descriptor)
         else Reflect.deleteProperty(globalThis, key)

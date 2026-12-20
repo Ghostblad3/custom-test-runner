@@ -21,6 +21,7 @@ export interface PrewarmedWorker {
 /** Starts a test worker thread whose options arrive later in an init message. */
 export function spawnWorker(prewarm?: WorkerPrewarm): Worker {
   const cache = getCompileCacheDir()
+
   return new ThreadWorker(new URL('../worker.js', import.meta.url), {
     workerData: prewarm,
     env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,
@@ -39,21 +40,29 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
       help: { type: 'boolean', short: 'h' },
     },
   })
+
   if (values.help) return undefined
+
   const root = resolve(typeof values.root === 'string' ? values.root : process.cwd())
   let environment = typeof values.environment === 'string' ? values.environment : undefined
+
   {
     const candidates = typeof values.config === 'string'
       ? [resolve(root, values.config)]
       : configNames.flatMap((name) => extensions.map((extension) => resolve(root, `${name}.${extension}`)))
-    for (const path of candidates) {
+
+    for (let i = 0, n = candidates.length; i < n; i++) {
+      const path = candidates[i]
       let text: string
+
       try { text = readFileSync(path, 'utf8') }
       catch { continue }
+
       environment ??= /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
       break
     }
   }
+
   return domEnvironments.includes(environment as never)
     ? { root, environment: environment as Environment }
     : undefined
@@ -65,20 +74,28 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
  */
 export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
   const guess = guessEnvironment(args)
+
   if (!guess) return undefined
+
   let worker: Worker | undefined = spawnWorker(guess)
   let alive = true
+
   worker.on('error', () => { alive = false })
   worker.on('exit', () => { alive = false })
+
   return {
     take() {
       const taken = alive ? worker : undefined
+
       if (!taken) void worker?.terminate()
+
       worker = undefined
+
       return taken
     },
     async discard() {
       const unused = worker
+
       worker = undefined
       await unused?.terminate()
     },

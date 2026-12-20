@@ -33,6 +33,7 @@ export function createFileWorker(
   function send(command: WorkerCommand): Promise<WorkerCompletion> {
     if (failure) return Promise.reject(failure)
     if (pending) throw new Error('Test worker already has a pending request')
+
     return new Promise<WorkerCompletion>((resolve, reject) => {
       pending = { resolve, reject }
       worker.postMessage(command)
@@ -42,19 +43,24 @@ export function createFileWorker(
   worker.on('message', async (message: WorkerMessage) => {
     if (message.kind === 'error') {
       fail(new Error(message.error))
+
       return
     }
     if (message.kind === 'result' || message.kind === 'closed') {
       closed = message.kind === 'closed' || !message.reusable
       const request = pending
+
       pending = undefined
       request?.resolve(message)
+
       return
     }
 
     let response: Response
+
     try {
       let value: FetchResult | string | undefined
+
       if (message.kind === 'fetch') {
         if (message.id === 'custom-test-runner' || (options.vitestAlias && message.id === 'vitest')) {
           value = { externalize: runtimeUrl.href, type: 'module' }
@@ -73,6 +79,7 @@ export function createFileWorker(
           value = { externalize: pathToFileURL(value.file).href, type: 'commonjs' }
         } else if ('code' in value && value.code != null) {
           const code = rewriteHoists(value.code, value.id)
+
           if (code !== value.code) value = { ...value, code }
         }
       } else {
@@ -82,10 +89,12 @@ export function createFileWorker(
         throw new Error(`Cannot resolve "${message.id}" from "${message.importer}"`)
       }
       if (value === undefined) throw new Error(`Cannot load "${message.id}"`)
+
       response = { kind: 'response', sequence: message.sequence, value }
     } catch (error) {
       response = { kind: 'response', sequence: message.sequence, error: errorText(error) }
     }
+
     if (!closed && !failure) worker.postMessage(response)
   })
   worker.postMessage({ kind: 'init', options })
@@ -98,7 +107,9 @@ export function createFileWorker(
     environment: options.environment,
     async run(file: string) {
       const result = await send({ kind: 'run', file })
+
       if (result.kind !== 'result') throw new Error(`Worker closed before reporting tests: ${file}`)
+
       return result
     },
     async close() {

@@ -39,7 +39,9 @@ let moduleMocks: ModuleMocks | undefined
 
 function track<T extends FunctionLike>(mock: Mock<T>): Mock<T> {
   const existing = tracked.get(mock)
+
   if (existing) return existing as Mock<T>
+
   function record(result: unknown) {
     if (types.isPromise(result) && !settled.has(result)) {
       result.then(
@@ -51,13 +53,18 @@ function track<T extends FunctionLike>(mock: Mock<T>): Mock<T> {
         },
       )
     }
+
     return result
   }
+
   const proxy = new Proxy(mock, {
     apply(target, receiver, args) {
       const behavior = resolveBehavior(proxy, receiver, args)
+
       if (!behavior) return record(Reflect.apply(target, receiver, args))
+
       let outcome: { error: unknown } | { result: unknown } = { result: undefined }
+
       target.withImplementation(behavior as T, () => {
         try {
           outcome = { result: Reflect.apply(target, receiver, args) }
@@ -65,22 +72,30 @@ function track<T extends FunctionLike>(mock: Mock<T>): Mock<T> {
           outcome = { error }
         }
       })
+
       if ('error' in outcome) throw outcome.error
+
       return record(outcome.result)
     },
     get(target, key, receiver) {
       const value = Reflect.get(target, key, receiver)
+
       if (typeof value !== 'function' || !(typeof key === 'string' && key.startsWith('mock')))
         return value
+
       return (...args: unknown[]) => {
         if (key === 'mockReset' || key === 'mockRestore') resetConditions(proxy)
+
         const result = Reflect.apply(value, target, args)
+
         return result === target ? proxy : result
       }
     },
   })
+
   tracked.set(mock, proxy)
   tracked.set(proxy, proxy)
+
   return proxy
 }
 
@@ -91,15 +106,21 @@ function fn<T extends FunctionLike = (...args: unknown[]) => unknown>(implementa
 const spyOn = new Proxy(mocker.spyOn.bind(mocker), {
   apply(target, receiver, args) {
     const [object, key, access] = args
+
     if (object === null || (typeof object !== 'object' && typeof object !== 'function')) {
       return Reflect.apply(target, receiver, args)
     }
+
     const existing = Object.getOwnPropertyDescriptor(object, key)
     const spy = Reflect.apply(target, receiver, args)
+
     if (!mocker.isMockFunction(spy)) return spy
+
     const proxy = track(spy as Mock)
+
     if (proxy !== spy) {
       const descriptor = Object.getOwnPropertyDescriptor(object, key)
+
       if (descriptor && (access === 'get' || access === 'set')) {
         Object.defineProperty(object, key, { ...descriptor, [access]: proxy })
       } else if (descriptor && 'value' in descriptor) {
@@ -107,13 +128,17 @@ const spyOn = new Proxy(mocker.spyOn.bind(mocker), {
       } else if (descriptor?.get) {
         Object.defineProperty(object, key, { ...descriptor, get: () => proxy })
       }
+
       const installed = Object.getOwnPropertyDescriptor(object, key)
+
       if (installed && !sameProperty(installed, existing)) {
         const descriptors = spyDescriptors.get(object) ?? new Map<PropertyKey, PropertyDescriptor>()
+
         descriptors.set(key, installed)
         spyDescriptors.set(object, descriptors)
       }
     }
+
     return proxy
   },
 })
@@ -124,19 +149,24 @@ function sameProperty(left: PropertyDescriptor, right?: PropertyDescriptor) {
 
 export function resolvedResults(value: unknown) {
   if (!mocker.isMockFunction(value)) throw new TypeError('Expected a spy or mock function')
+
   return value.mock.results.map((result) => {
     if (result.type !== 'return') return { resolved: false, value: undefined }
     if (!types.isPromise(result.value)) return { resolved: true, value: result.value }
+
     const outcome = settled.get(result.value)
+
     return { resolved: outcome?.type === 'fulfilled', value: outcome?.value }
   })
 }
+
 export function attachModuleMocks(state: ModuleMocks) {
   moduleMocks = state
 }
 
 function mocks() {
   if (!moduleMocks) throw new Error('Module mocking requires running tests with custom-test-runner')
+
   return moduleMocks
 }
 
@@ -151,14 +181,19 @@ export function waitForResult<T>(
 
 function specifier(input: ModuleTarget<unknown>): string {
   if (typeof input === 'string') return input
+
   throw new TypeError('Module mocking requires a string or a transformable import() expression')
 }
 
 function callerUrl() {
-  for (const line of new Error().stack?.split('\n').slice(1) ?? []) {
-    const match = line.match(/(?:\(|at )((?:file:\/\/|\/|[A-Za-z]:[\\/]).+?):\d+:\d+\)?$/)
+  const lines = new Error().stack?.split('\n') ?? []
+
+  for (let i = 1, n = lines.length; i < n; i++) {
+    const match = lines[i].match(/(?:\(|at )((?:file:\/\/|\/|[A-Za-z]:[\\/]).+?):\d+:\d+\)?$/)
+
     if (match && !/[/\\]dist[/\\]vi\.js$/.test(match[1])) return match[1]
   }
+
   throw new Error('Could not determine which module called vi')
 }
 
@@ -181,50 +216,62 @@ export const vi = {
   ...timerOperations,
   useFakeTimers(options?: FakeTimersOptions) {
     timerOperations.useFakeTimers(options)
+
     return vi
   },
   useRealTimers() {
     timerOperations.useRealTimers()
+
     return vi
   },
   runAllTimers() {
     timerOperations.runAllTimers()
+
     return vi
   },
   async runAllTimersAsync() {
     await timerOperations.runAllTimersAsync()
+
     return vi
   },
   advanceTimersByTime(ms: number) {
     timerOperations.advanceTimersByTime(ms)
+
     return vi
   },
   async advanceTimersByTimeAsync(ms: number) {
     await timerOperations.advanceTimersByTimeAsync(ms)
+
     return vi
   },
   advanceTimersToNextTimer() {
     timerOperations.advanceTimersToNextTimer()
+
     return vi
   },
   async advanceTimersToNextTimerAsync() {
     await timerOperations.advanceTimersToNextTimerAsync()
+
     return vi
   },
   runOnlyPendingTimers() {
     timerOperations.runOnlyPendingTimers()
+
     return vi
   },
   async runOnlyPendingTimersAsync() {
     await timerOperations.runOnlyPendingTimersAsync()
+
     return vi
   },
   runAllTicks() {
     timerOperations.runAllTicks()
+
     return vi
   },
   clearAllTimers() {
     timerOperations.clearAllTimers()
+
     return vi
   },
   waitFor<T>(callback: () => T, options: number | WaitForOptions = {}) {
@@ -233,32 +280,42 @@ export const vi = {
   isMockFunction: mocker.isMockFunction.bind(mocker),
   clearAllMocks() {
     mocker.clearAllMocks()
+
     return vi
   },
   resetAllMocks() {
     mocker.resetAllMocks()
     resetConditions()
+
     return vi
   },
   restoreAllMocks() {
     const replaced: { object: object; key: PropertyKey; current?: PropertyDescriptor }[] = []
+
     for (const [object, descriptors] of spyDescriptors) {
       for (const [key, installed] of descriptors) {
         const current = Object.getOwnPropertyDescriptor(object, key)
+
         if (!sameProperty(installed, current)) {
           replaced.push({ object, key, current })
         }
       }
     }
+
     mocker.restoreAllMocks()
+
     // Jest restores unconditionally, but a spy can already have been replaced by useRealTimers.
-    for (const { object, key, current } of replaced) {
+    for (let i = 0, n = replaced.length; i < n; i++) {
+      const { object, key, current } = replaced[i]
+
       if (current) Object.defineProperty(object, key, current)
       else if (!Reflect.deleteProperty(object, key)) {
         throw new TypeError(`Cannot restore ${String(key)}`)
       }
     }
+
     spyDescriptors.clear()
+
     return vi
   },
   stubGlobal(name: PropertyKey, value: unknown) {
@@ -267,19 +324,25 @@ export const vi = {
       typeof window === 'object' && window !== null && window !== globalThis
         ? [globalThis, window]
         : [globalThis]
-    for (const target of targets) {
+
+    for (let i = 0, n = targets.length; i < n; i++) {
+      const target = targets[i]
       const descriptors =
         stubbedGlobals.get(target) ?? new Map<PropertyKey, PropertyDescriptor | undefined>()
       const original = Object.getOwnPropertyDescriptor(target, name)
+
       Object.defineProperty(target, name, {
         configurable: original?.configurable ?? true,
         enumerable: original?.enumerable ?? true,
         writable: true,
         value,
       })
+
       if (!descriptors.has(name)) descriptors.set(name, original)
+
       stubbedGlobals.set(target, descriptors)
     }
+
     return vi
   },
   unstubAllGlobals() {
@@ -291,12 +354,15 @@ export const vi = {
         }
       }
     }
+
     stubbedGlobals.clear()
+
     return vi
   },
   when<T extends FunctionLike>(mock: Mock<T>, options?: Parameters<typeof when>[1]) {
     if (!mocker.isMockFunction(mock) || !tracked.has(mock))
       throw new TypeError('Expected a mock created by vi')
+
     return when(mock, options)
   },
   mocked: mocker.mocked.bind(mocker),
@@ -323,6 +389,7 @@ export const vi = {
   },
   resetModules() {
     mocks().reset()
+
     return vi
   },
   hoisted<T>(callback: () => T): T {

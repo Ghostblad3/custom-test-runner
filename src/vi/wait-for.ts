@@ -18,24 +18,31 @@ export function waitForResult<T>(
   advance: (milliseconds: number) => void = () => {},
 ): Promise<Awaited<T>> {
   const { interval = 50, timeout = 1000, message } = options
+
   if (!Number.isFinite(interval) || interval < 0 || !Number.isFinite(timeout) || timeout < 0) {
     throw new RangeError('Polling interval and timeout must be non-negative finite numbers')
   }
+
   let watchdog: ReturnType<typeof setTimeout>
   let checks: ReturnType<typeof setInterval>
 
   return new Promise<Awaited<T>>((resolve, reject) => {
     let pending = false
     let last: { error: unknown } | undefined
+
     function check() {
       try {
         if (advanceClock) advance(interval)
       } catch (error) {
         reject(error)
+
         return
       }
+
       if (pending) return
+
       pending = true
+
       try {
         Promise.resolve(callback()).then(resolve, (error: unknown) => {
           last = { error }
@@ -51,11 +58,14 @@ export function waitForResult<T>(
     watchdog = realSetTimeout(() => {
       if (message === undefined && last) {
         reject(last.error)
+
         return
       }
+
       const detail = message && advanceClock && last?.error instanceof Error
         ? `${message}: ${last.error.message}`
         : message ?? `Callback did not succeed within ${timeout} ms`
+
       reject(new Error(detail, { cause: last?.error }))
     }, timeout)
     checks = realSetInterval(check, interval)

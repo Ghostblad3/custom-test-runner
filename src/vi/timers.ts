@@ -17,6 +17,7 @@ let timersPatchNodeBuiltins = false
 /** Returns the installed clock or explains how to enable one. */
 function clock(): Clock {
   if (!timers) throw new Error('Fake timers are not enabled. Call vi.useFakeTimers() first.')
+
   return timers
 }
 
@@ -32,7 +33,9 @@ export function createTimerApi() {
       if (!timers) {
         const { toFake, toNotFake, fakeNodeBuiltins = false, now = realDate.now(), ...rest } =
           options ?? {}
+
         if (toFake && toNotFake) throw new TypeError('toFake and toNotFake cannot be used together')
+
         const timerConfig = toFake
           ? { ...rest, now, toFake }
           : {
@@ -46,15 +49,19 @@ export function createTimerApi() {
         const installTimers = fakeNodeBuiltins
           ? install
           : withGlobal(new Proxy(globalThis, {})).install
+
         timers = installTimers(timerConfig)
         timersPatchNodeBuiltins = fakeNodeBuiltins
+
         if (timersPatchNodeBuiltins) syncBuiltinESMExports()
       }
     },
     useRealTimers(): void {
       timers?.uninstall()
       timers = undefined
+
       if (timersPatchNodeBuiltins) syncBuiltinESMExports()
+
       timersPatchNodeBuiltins = false
     },
     isFakeTimers: () => timers !== undefined,

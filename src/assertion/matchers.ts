@@ -13,9 +13,12 @@ function spyOrder(spy: unknown): number | undefined {
   if ((typeof spy !== 'function' && typeof spy !== 'object') || !spy || !('mock' in spy)) {
     throw new TypeError('Expected a spy or mock function')
   }
+
   const state = spy as MockState
+
   if (!Array.isArray(state.mock?.invocationCallOrder))
     throw new TypeError('Expected a spy or mock function')
+
   return state.mock.invocationCallOrder[0]
 }
 
@@ -75,6 +78,7 @@ export const customMatchers = {
     expected: unknown,
   ) {
     const result = resolvedResults(value).at(-1)
+
     return match(
       !!result?.resolved && this.equals(result.value, expected),
       'to have resolved with the given value on the last call',
@@ -88,7 +92,9 @@ export const customMatchers = {
   ) {
     if (!Number.isSafeInteger(n) || n < 1)
       throw new RangeError('Call index must be a positive integer')
+
     const result = resolvedResults(value)[n - 1]
+
     return match(
       !!result?.resolved && this.equals(result.value, expected),
       `to have resolved with the given value on call ${n}`,
@@ -97,6 +103,7 @@ export const customMatchers = {
   toHaveBeenCalledBefore(value: unknown, other: unknown, failIfNoFirstInvocation = true) {
     const first = spyOrder(value)
     const second = spyOrder(other)
+
     return match(
       first === undefined ? !failIfNoFirstInvocation : second === undefined || first < second,
       'to have been called before the other mock',
@@ -105,6 +112,7 @@ export const customMatchers = {
   toHaveBeenCalledAfter(value: unknown, other: unknown, failIfNoFirstInvocation = true) {
     const first = spyOrder(value)
     const second = spyOrder(other)
+
     return match(
       first === undefined ? !failIfNoFirstInvocation : second !== undefined && first > second,
       'to have been called after the other mock',
@@ -117,6 +125,7 @@ export const customMatchers = {
   ) {
     spyOrder(value)
     const { calls } = (value as MockState).mock
+
     return match(
       calls.length === 1 && this.equals(calls[0], args),
       'to have been called exactly once with the given arguments',
@@ -124,6 +133,7 @@ export const customMatchers = {
   },
   toHaveBeenCalledOnce(value: unknown) {
     spyOrder(value)
+
     return match((value as MockState).mock.calls.length === 1, 'to have been called exactly once')
   },
 }
@@ -151,7 +161,9 @@ function invokeChaiSpy(context: object, name: string, args: unknown[]): void {
   const assertion = jestExpect(util.flag(context, 'object'))
   const target = util.flag(context, 'negate') ? assertion.not : assertion
   const method = Reflect.get(target, name)
+
   if (typeof method !== 'function') throw new TypeError(`Unknown spy assertion: ${name}`)
+
   Reflect.apply(method, target, args)
 }
 
@@ -161,6 +173,7 @@ for (const [name, matcher] of Object.entries(chaiSpies)) {
     invokeChaiSpy(this, matcher, args)
   })
 }
+
 for (const [name, count] of [
   ['called', null],
   ['calledOnce', 1],

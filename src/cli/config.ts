@@ -12,6 +12,7 @@ async function exists(path: string): Promise<boolean> {
     return (await stat(path)).isFile()
   } catch (error) {
     if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false
+
     throw error
   }
 }
@@ -24,15 +25,23 @@ export async function loadConfig(root: string, explicit?: string): Promise<UserC
       resolve(root, explicit),
       root,
     )
+
     if (!config) throw new Error(`Could not load config: ${explicit}`)
+
     return config.config
   }
-  for (const name of configNames) {
-    for (const extension of extensions) {
+
+  for (let i = 0, n = configNames.length; i < n; i++) {
+    const name = configNames[i]
+
+    for (let j = 0, m = extensions.length; j < m; j++) {
+      const extension = extensions[j]
       const path = resolve(root, `${name}.${extension}`)
+
       if (await exists(path)) return loadConfig(root, path)
     }
   }
+
   return {}
 }
 
@@ -44,9 +53,12 @@ export function isEnvironment(value: unknown): value is Environment {
 /** Parses a positive integer CLI/config value and applies its fallback when absent. */
 export function positiveInt(value: unknown, name: string, fallback: number): number {
   if (value === undefined) return fallback
+
   const parsed = Number(value)
+
   if (!Number.isSafeInteger(parsed) || parsed < 1)
     throw new Error(`${name} must be a positive integer`)
+
   return parsed
 }
 

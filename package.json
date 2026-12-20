@@ -17,6 +17,7 @@
     "test": "pnpm build && node --test test/*.test.mjs",
     "bench:micro": "node test/micro.mjs",
     "bench:micro:cli": "node test/micro-cli.mjs",
+    "bench:micro:loops": "node test/micro-loops.mjs",
     "bench:micro:core": "node test/micro-core.mjs",
     "benchmark": "pnpm build && node test/benchmark.mjs",
     "benchmark:upstream": "pnpm build && node benchmarks/upstream.mts"

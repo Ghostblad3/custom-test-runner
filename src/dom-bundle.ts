@@ -16,6 +16,7 @@ function entryOf(root: string, environment: BundledEnvironment): string | undefi
 /** Cache location, keyed by the jsdom installation and its entry file's modification time. */
 function bundlePath(entry: string, environment: BundledEnvironment): string {
   const key = createHash('sha1').update(entry).update(String(statSync(entry).mtimeMs)).digest('hex').slice(0, 16)
+
   return join(tmpdir(), 'custom-test-runner', `${environment}-${key}.cjs`)
 }
 
@@ -24,6 +25,7 @@ export function findDomBundle(root: string, environment: BundledEnvironment = 'j
   try {
     const entry = entryOf(root, environment)
     const file = entry && bundlePath(entry, environment)
+
     return file && existsSync(file) ? pathToFileURL(file).href : undefined
   }
   catch { return undefined }
@@ -36,11 +38,16 @@ export function findDomBundle(root: string, environment: BundledEnvironment = 'j
 export async function buildDomBundle(root: string, environment: BundledEnvironment = 'jsdom'): Promise<void> {
   try {
     const entry = entryOf(root, environment)
+
     if (!entry) return
+
     const file = bundlePath(entry, environment)
+
     if (existsSync(file)) return
+
     const { build } = await import('rolldown')
     const temp = `${file}.${process.pid}.tmp`
+
     await mkdir(dirname(file), { recursive: true })
     await build({
       input: entry,
@@ -52,7 +59,9 @@ export async function buildDomBundle(root: string, environment: BundledEnvironme
         // jsdom reads assets relative to its own files, which the bundle no longer sits next to.
         transform(code, id) {
           if (!id.includes('/jsdom/') || !/__dirname|require\.resolve\(/.test(code)) return
+
           const dir = JSON.stringify(dirname(id))
+
           return code
             .replaceAll('__dirname', dir)
             .replace(/require\.resolve\((["'])(\.[^"']*)\1\)/g, (_, _quote, path) => JSON.stringify(resolve(dirname(id), path)))

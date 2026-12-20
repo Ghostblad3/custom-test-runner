@@ -8,9 +8,11 @@ const prewarmed = startPrewarm(process.argv.slice(2))
 
 try {
   const { main } = await import('./cli/main.js')
+
   await main(prewarmed)
 } catch (error) {
   const { errorText } = await import('./cli/config.js')
+
   process.stderr.write(`${errorText(error)}\n`)
   process.exitCode = 1
 } finally {

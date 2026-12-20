@@ -11,7 +11,9 @@ function isNamed(node: ESTree.Node, name: string): boolean {
 /** Recognizes mock APIs that Vite must move ahead of static imports. */
 function hoistCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
   if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return
+
   const { object, property } = node.callee
+
   if (!['mock', 'unmock', 'hoisted'].some((name) => isNamed(property, name))) return
   if (isNamed(object, 'vi') || isNamed(object, 'vitest')) return node
   if (
@@ -38,11 +40,15 @@ function importCall(node?: ESTree.Expression | null): ESTree.CallExpression | un
 /** Replaces transformed dynamic imports with the literal IDs consumed by mock registration. */
 function rewriteTarget(call: ESTree.CallExpression, source: MagicString): void {
   const first = call.arguments[0]
+
   if (first?.type !== 'CallExpression' || !isNamed(first.callee, ssrDynamicImportKey)) return
+
   const literal = first.arguments[0]
+
   if (literal?.type !== 'Literal' || typeof literal.value !== 'string') {
     throw new Error('Module mock import() requires a string literal')
   }
+
   source.overwrite(first.start, first.end, JSON.stringify(literal.value))
 }
 
@@ -63,7 +69,9 @@ function rewriteDynamicMocks(ast: ESTree.Program, source: MagicString): void {
 function collectHoists(ast: ESTree.Program) {
   const matches = new Map<ESTree.Node, ESTree.CallExpression[]>()
   const bindingNames = new Set<string>()
-  for (const statement of ast.body) {
+
+  for (let i = 0, n = ast.body.length; i < n; i++) {
+    const statement = ast.body[i]
     const candidates =
       statement.type === 'ExpressionStatement'
         ? [statement.expression]
@@ -71,8 +79,12 @@ function collectHoists(ast: ESTree.Program) {
           ? statement.declarations.map((declaration) => declaration.init)
           : []
     const calls = candidates.map(hoistCall).filter((call) => call !== undefined)
+
     if (calls.length) matches.set(statement, calls)
-    for (const call of calls) {
+
+    for (let j = 0, m = calls.length; j < m; j++) {
+      const call = calls[j]
+
       if (
         call.callee.type === 'MemberExpression' &&
         call.callee.object.type === 'MemberExpression' &&
@@ -82,6 +94,7 @@ function collectHoists(ast: ESTree.Program) {
       }
     }
   }
+
   return { matches, bindingNames }
 }
 
@@ -95,16 +108,22 @@ function extractHoists(
 ) {
   const apiImports: string[] = []
   const hoists: string[] = []
-  for (const statement of ast.body) {
+
+  for (let i = 0, n = ast.body.length; i < n; i++) {
+    const statement = ast.body[i]
     const declarations = statement.type === 'VariableDeclaration' ? statement.declarations : []
     const calls = matches.get(statement) ?? []
-    for (const call of calls) rewriteTarget(call, source)
+
+    for (let j = 0, m = calls.length; j < m; j++) rewriteTarget(calls[j], source)
+
     const apiImport = declarations.some(
       ({ id, init }) => id.type === 'Identifier' && bindingNames.has(id.name) && importCall(init),
     )
+
     if (!apiImport && !calls.length) continue
 
     const target = apiImport ? apiImports : hoists
+
     target.push(source.slice(statement.start, statement.end))
     // Keep source offsets and line numbers stable for subsequent transforms and stack traces.
     source.overwrite(
@@ -113,6 +132,7 @@ function extractHoists(
       code.slice(statement.start, statement.end).replace(/[^\r\n]/g, ' '),
     )
   }
+
   return { apiImports, hoists }
 }
 
@@ -122,7 +142,9 @@ function preserveSourceMap(code: string, prefix: string): string {
     /^(\/\/# sourceMappingURL=data:application\/json[^,]*,)([A-Za-z0-9+/=]+)$/m,
     (_, head: string, data: string) => {
       const map = JSON.parse(Buffer.from(data, 'base64').toString('utf8'))
+
       map.mappings = ';'.repeat(prefix.split('\n').length - 1) + map.mappings
+
       return head + Buffer.from(JSON.stringify(map)).toString('base64')
     },
   )
@@ -132,36 +154,49 @@ function preserveSourceMap(code: string, prefix: string): string {
 function rewriteHoists(code: string, id: string): string {
   // Scan common modules once; detailed mock detection only runs on candidate files.
   if (!/\.(?:doMock|doUnmock|mock|unmock|hoisted)\s*\(/.test(code)) return code
+
   const hasHoists = /\.(?:mock|unmock|hoisted)\s*\(/.test(code)
   const hasTypedMocks =
     /\.(?:doMock|doUnmock)\s*\(\s*__vite_ssr_dynamic_import__/.test(code)
+
   if (!hasHoists && !hasTypedMocks) return code
 
   const parsed = parseSync(id, code, { lang: 'js', sourceType: 'module', preserveParens: false })
   const errors = parsed.errors
+
   if (errors.length) {
     const diagnostics = errors.map((error) => error.codeframe ?? error.message).join('\n')
+
     throw new SyntaxError(`Cannot parse module for mock hoisting: ${id}\n${diagnostics}`)
   }
+
   const ast = parsed.program
   const source = new MagicString(code)
+
   if (hasTypedMocks) rewriteDynamicMocks(ast, source)
 
   const { matches, bindingNames } = collectHoists(ast)
   const { apiImports, hoists } = extractHoists(ast, code, source, matches, bindingNames)
+
   if (!hoists.length) return source.toString()
 
   const prefix = `${[...apiImports, ...hoists].join('\n')}\n`
+
   return preserveSourceMap(source.toString(), prefix)
 }
 
 export function createHoistTransform() {
   const cache = new Map<string, { source: string; rewritten: string }>()
+
   return (source: string, id: string): string => {
     const previous = cache.get(id)
+
     if (previous?.source === source) return previous.rewritten
+
     const rewritten = rewriteHoists(source, id)
+
     cache.set(id, { source, rewritten })
+
     return rewritten
   }
 }

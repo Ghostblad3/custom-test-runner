@@ -10,6 +10,7 @@ export async function within<T>(
   label: string,
 ): Promise<Awaited<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined
+
   try {
     return await Promise.race([
       Promise.resolve().then(callback),

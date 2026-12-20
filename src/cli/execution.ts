@@ -30,18 +30,24 @@ export async function runTestFiles(
   prewarmed?: PrewarmedWorker,
 ): Promise<TestResult[][]> {
   const results: TestResult[][] = []
+
   try {
     const environment = server.environments.ssr
+
     if (!environment) throw new Error('Vite SSR environment is required')
+
     const rewriteHoists = createHoistTransform()
     let next = 0
+
     // The parent is idle while workers boot, so transform the first files before they ask for them.
     for (const file of files.slice(0, options.workers)) environment.warmupRequest(file).catch(() => {})
+
     const pool = Array.from({ length: Math.min(options.workers, files.length) }, async () => {
       let worker: ReturnType<typeof createFileWorker> | undefined
 
       async function closeWorker(): Promise<void> {
         const previous = worker
+
         worker = undefined
         await previous?.close()
       }
@@ -50,20 +56,28 @@ export async function runTestFiles(
         while (next < files.length) {
           const index = next++
           const file = files[index]
+
           try {
             const source = await readFile(file, 'utf8')
             const override = source.match(
               /^\s*(?:\/[/*]+|\*)\s*@(?:custom-test-runner|vitest)-environment[ \t]+([\w-]+)/m,
             )?.[1]
+
             if (override !== undefined && !isEnvironment(override))
               throw new Error(`Unsupported test environment: ${override}`)
+
             const fileEnvironment = override ?? options.mode
+
             if (worker && worker.environment !== fileEnvironment) await closeWorker()
+
             worker ??= createFileWorker(environment, createWorkerOptions(options, fileEnvironment), rewriteHoists, prewarmed)
 
             const { results: fileResults, reusable } = await worker.run(file)
+
             if (!reusable) await closeWorker()
+
             results[index] = fileResults
+
             if (!fileResults.length) throw new Error(`No tests collected in ${basename(file)}`)
           } catch (error) {
             results[index] = [{ name: 'file', status: 'failed', errors: [errorText(error)] }]
@@ -74,7 +88,9 @@ export async function runTestFiles(
         await closeWorker()
       }
     })
+
     await Promise.all(pool)
+
     return results
   } finally {
     await server.close()
@@ -103,17 +119,25 @@ function createWorkerOptions(options: ExecutionOptions, environment: Environment
 /** Writes per-test outcomes and sets the process exit code for failed tests. */
 export function reportResults(root: string, files: string[], results: TestResult[][]): void {
   const counts = { passed: 0, failed: 0, skipped: 0, todo: 0 }
-  for (const [index, cases] of results.entries()) {
+
+  for (let index = 0, n = results.length; index < n; index++) {
+    const cases = results[index]
     const file = relative(root, files[index]).replaceAll('\\', '/')
-    for (const result of cases) {
+
+    for (let i = 0, m = cases.length; i < m; i++) {
+      const result = cases[i]
+
       counts[result.status]++
       const line = `${result.status} ${file} > ${result.name}\n`
+
       if (result.errors) process.stderr.write(`${line}${result.errors.join('\n')}\n`)
       else process.stdout.write(line)
     }
   }
+
   process.stdout.write(
     `${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped, ${counts.todo} todo\n`,
   )
+
   if (counts.failed) process.exitCode = 1
 }

@@ -19,6 +19,7 @@ interface RunOptions {
 /** Evaluates deferred suite callbacks so async suite registration is complete. */
 async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
   const body = suite.body
+
   if (body) {
     await within(
       () => taskScope.run(suite, body),
@@ -26,7 +27,12 @@ async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
       `Collection of ${fullName(suite)}`,
     )
   }
-  for (const entry of suite.children) {
+
+  const children = suite.children
+
+  for (let i = 0, n = children.length; i < n; i++) {
+    const entry = children[i]
+
     if (entry.kind === 'suite') await collectSuites(entry, hookTimeout)
   }
 }
@@ -40,12 +46,15 @@ function collectTasks(suite: Suite): Task[] {
 function createDisposition(cases: Task[], pattern?: string) {
   const hasOnly = cases.some((task) => lineage(task).some((entry) => entry.mode === 'only'))
   const nameFilter = pattern === undefined ? undefined : new RegExp(pattern)
+
   return (task: Task): TestResult['status'] => {
     const chain = lineage(task)
+
     if (chain.some((entry) => entry.mode === 'todo')) return 'todo'
     if (chain.some((entry) => entry.mode === 'skip')) return 'skipped'
     if (hasOnly && !chain.some((entry) => entry.mode === 'only')) return 'skipped'
     if (nameFilter && !nameFilter.test(fullName(task))) return 'skipped'
+
     return 'passed'
   }
 }
@@ -57,11 +66,16 @@ async function runHooks(
   errors: unknown[],
   hookTimeout: number,
 ): Promise<void> {
-  for (const { callback, timeout } of suite.hooks[type]) {
+  const hooks = suite.hooks[type]
+
+  for (let i = 0, n = hooks.length; i < n; i++) {
+    const { callback, timeout } = hooks[i]
+
     try {
       await within(callback, timeout ?? hookTimeout, type)
     } catch (error) {
       errors.push(error)
+
       if (type.startsWith('before')) break
     }
   }
@@ -79,6 +93,7 @@ async function runTest(
 
   for (let attempt = 0; !inheritedErrors.length && attempt <= task.retries; attempt++) {
     errors = []
+
     // Retry attempts roll back snapshots written by an attempt that did not pass.
     const rollback = attempt < task.retries ? snapshotCheckpoint() : undefined
     const scope: AssertionContext = {
@@ -89,6 +104,7 @@ async function runTest(
       acceptingCleanup: true,
     }
     const context: TestContext = { onTestFinished }
+
     jestExpect.setState({
       assertionCalls: 0,
       numPassingAsserts: 0,
@@ -101,11 +117,17 @@ async function runTest(
     await assertions.run(scope, async () => {
       if (options.clearMocks) vi.clearAllMocks()
       if (options.restoreMocks) vi.restoreAllMocks()
+
       const entered: Suite[] = []
-      for (const owner of chain) {
+
+      for (let index = 0, length = chain.length; index < length; index++) {
+        const owner = chain[index]
+
         entered.push(owner)
+
         if (owner.hooks.beforeEach.length)
           await runHooks(owner, 'beforeEach', errors, options.hookTimeout)
+
         if (errors.length) break
       }
 
@@ -117,26 +139,35 @@ async function runTest(
         }
       }
 
-      for (const owner of entered.reverse()) {
+      for (let i = entered.length - 1; i >= 0; i--) {
+        const owner = entered[i]
+
         if (owner.hooks.afterEach.length)
           await runHooks(owner, 'afterEach', errors, options.hookTimeout)
       }
+
       scope.acceptingCleanup = false
-      for (const callback of scope.finished.reverse()) {
+
+      for (let i = scope.finished.length - 1; i >= 0; i--) {
+        const callback = scope.finished[i]
+
         await within(() => callback(context), options.hookTimeout, 'onTestFinished').catch((error) =>
           errors.push(error),
         )
       }
+
       if (scope.pending.length) {
         await within(() => Promise.all(scope.pending), options.testTimeout, name).catch((error) =>
           errors.push(error),
         )
       }
+
       errors.push(...scope.softErrors, ...jestExpect.extractExpectedAssertionsErrors().map((item) => item.error))
       errors.push(...(jestExpect.getState().suppressedErrors ?? []))
     })
 
     if (!errors.length) break
+
     rollback?.()
   }
 
@@ -157,27 +188,37 @@ async function runSuite(
 ): Promise<void> {
   const activeSuite = active.has(suite)
   const blocked = [...inheritedErrors]
+
   if (activeSuite && !blocked.length) {
     await runHooks(suite, 'beforeAll', blocked, options.hookTimeout)
   }
 
   const chain = [...ancestors, suite]
-  for (const entry of suite.children) {
+  const children = suite.children
+
+  for (let i = 0, n = children.length; i < n; i++) {
+    const entry = children[i]
+
     if (entry.kind === 'suite') {
       await runSuite(entry, chain, blocked, active, disposition, results, options)
       continue
     }
+
     const status = disposition(entry)
+
     if (status !== 'passed') {
       results.push({ name: fullName(entry), status })
       continue
     }
+
     results.push(await runTest(entry, chain, blocked, options))
   }
 
   if (activeSuite) {
     const errors: unknown[] = []
+
     await runHooks(suite, 'afterAll', errors, options.hookTimeout)
+
     if (errors.length) {
       results.push({
         name: `${fullName(suite) || 'file'} afterAll`,
@@ -191,16 +232,20 @@ async function runSuite(
 /** Collects and executes tests registered in the current file. */
 export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   const root = collect()
+
   await collectSuites(root, options.hookTimeout)
 
   const cases = collectTasks(root)
   const disposition = createDisposition(cases, options.name)
   const enabled = new Set(cases.filter((task) => disposition(task) === 'passed'))
   const active = new Set<Suite>([...enabled].flatMap((task) => lineage(task).filter(isSuite)))
+
   if (enabled.size) active.add(root)
 
   const results: TestResult[] = []
+
   await runSuite(root, [], [], active, disposition, results, options)
+
   return results
 }
 
