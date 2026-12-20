@@ -1,5 +1,5 @@
-import { equals, iterableEquality } from '@jest/expect-utils'
-import type { FunctionLike, MockInstance } from 'jest-mock'
+import { equals } from './assertion/equality.js'
+import type { FunctionLike, MockInstance } from './vi/spy.js'
 
 type Action = (args: unknown[]) => unknown
 type Unmatched = 'throw' | 'passthrough' | ((...args: unknown[]) => unknown)
@@ -45,7 +45,7 @@ export function resolveBehavior(mock: object, receiver: unknown, args: unknown[]
     for (let step = chain.behaviors.length - 1; step >= 0; step--) {
       const behavior = chain.behaviors[step]
 
-      if (behavior.calls < behavior.limit && equals(behavior.args, args, [iterableEquality])) {
+      if (behavior.calls < behavior.limit && equals(behavior.args, args)) {
         behavior.calls++
 
         return () => behavior.action(args)

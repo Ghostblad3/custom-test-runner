@@ -3,6 +3,7 @@ import type { Environment, TestConfig } from '../config.js'
 import type { TestResult } from '../runner.js'
 import { readFile } from 'node:fs/promises'
 import { basename, relative } from 'node:path'
+import { findDomBundle } from '../dom-bundle.js'
 import { createHoistTransform } from '../modules/hoists.js'
 import { errorText, isEnvironment } from './config.js'
 import type { PrewarmedWorker } from './prewarm.js'
@@ -37,7 +38,21 @@ export async function runTestFiles(
     if (!environment) throw new Error('Vite SSR environment is required')
 
     const rewriteHoists = createHoistTransform()
+    const bundles = new Map<Environment, string>()
     let next = 0
+
+    function workerOptions(mode: Environment) {
+      const settings = createWorkerOptions(options, mode)
+
+      if (mode === 'node') return settings
+
+      // Retry misses: the first run can finish building the bundle during execution.
+      const domBundle = bundles.get(mode) ?? findDomBundle(options.root, mode)
+
+      if (domBundle) bundles.set(mode, domBundle)
+
+      return { ...settings, domBundle: domBundle ?? null }
+    }
 
     // The parent is idle while workers boot, so transform the first files before they ask for them.
     for (const file of files.slice(0, options.workers)) environment.warmupRequest(file).catch(() => {})
@@ -70,7 +85,7 @@ export async function runTestFiles(
 
             if (worker && worker.environment !== fileEnvironment) await closeWorker()
 
-            worker ??= createFileWorker(environment, createWorkerOptions(options, fileEnvironment), rewriteHoists, prewarmed)
+            worker ??= createFileWorker(environment, workerOptions(fileEnvironment), rewriteHoists, prewarmed)
 
             const { results: fileResults, reusable } = await worker.run(file)
 

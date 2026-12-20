@@ -4,7 +4,6 @@ import { mkdir, rename, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 
 export type BundledEnvironment = 'jsdom' | 'happy-dom'
 
@@ -20,13 +19,13 @@ function bundlePath(entry: string, environment: BundledEnvironment): string {
   return join(tmpdir(), 'custom-test-runner', `${environment}-${key}.cjs`)
 }
 
-/** Returns the URL of an already built bundle of the DOM library, if any. */
+/** Returns the path of an already built bundle of the DOM library, if any. */
 export function findDomBundle(root: string, environment: BundledEnvironment = 'jsdom'): string | undefined {
   try {
     const entry = entryOf(root, environment)
     const file = entry && bundlePath(entry, environment)
 
-    return file && existsSync(file) ? pathToFileURL(file).href : undefined
+    return file && existsSync(file) ? file : undefined
   }
   catch { return undefined }
 }

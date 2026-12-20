@@ -2,11 +2,10 @@ import { readFileSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { format, plugins } from 'pretty-format'
+import { format, plugins, type Plugin } from '@vitest/pretty-format'
 import { parse as parseSnapshot, type Expression, type Pattern, type PrivateIdentifier } from 'acorn'
-import type { Plugin } from 'pretty-format'
 import { assertions } from './runner.js'
-import type { MatcherContext } from 'expect'
+import type { MatcherContext } from './assertion/runtime.js'
 import { updateInline, type InlineEdit } from './snapshots/inline.js'
 
 interface SnapshotState {

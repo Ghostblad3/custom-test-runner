@@ -5,6 +5,7 @@ import type { TestResult } from './runner.js'
 export interface WorkerOptions {
   root: string
   environment: Environment
+  domBundle?: string | null
   environmentOptions?: NonNullable<TestConfig['environmentOptions']>
   setup: string[]
   globals: boolean

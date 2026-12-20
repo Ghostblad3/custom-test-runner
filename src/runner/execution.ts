@@ -1,4 +1,4 @@
-import { expect as jestExpect } from 'expect'
+import { assertionApi, assertionErrors } from '../assertion/runtime.js'
 import { vi } from '../vi.js'
 import { snapshotCheckpoint } from '../snapshots.js'
 import { assertions, taskScope } from './context.js'
@@ -105,7 +105,7 @@ async function runTest(
     }
     const context: TestContext = { onTestFinished }
 
-    jestExpect.setState({
+    assertionApi.setState({
       assertionCalls: 0,
       numPassingAsserts: 0,
       expectedAssertionsNumber: null,
@@ -162,8 +162,7 @@ async function runTest(
         )
       }
 
-      errors.push(...scope.softErrors, ...jestExpect.extractExpectedAssertionsErrors().map((item) => item.error))
-      errors.push(...(jestExpect.getState().suppressedErrors ?? []))
+      errors.push(...scope.softErrors, ...assertionErrors())
     })
 
     if (!errors.length) break

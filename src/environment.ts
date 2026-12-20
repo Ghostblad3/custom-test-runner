@@ -57,13 +57,18 @@ function resolveEnvironment(root: string, environment: string): string {
 }
 
 /** Imports the DOM library, preferring the cached bundle when already built. */
-async function importEnvironment(root: string, environment: string) {
-  // Loaded lazily: extra startup modules change worker heap layout, which V8-sensitive tests can notice.
-  const bundle = environment === 'jsdom' || environment === 'happy-dom' ? (await import('./dom-bundle.js')).findDomBundle(root, environment) : undefined
+async function importEnvironment(root: string, environment: Environment, bundle?: string | null) {
+  // Only speculative prewarming and standalone callers lack the parent's lookup result.
+  if (bundle === undefined && environment !== 'node') {
+    const { findDomBundle } = await import('./dom-bundle.js')
+
+    bundle = findDomBundle(root, environment)
+  }
 
   if (bundle) {
     try {
-      const dom = await import(bundle)
+      // The bundle is always CommonJS. Avoid scanning it for synthetic ESM exports.
+      const dom = createRequire(import.meta.url)(bundle)
 
       return dom.JSDOM || dom.Window ? dom : dom.default
     }
@@ -88,7 +93,7 @@ export async function setupEnvironment(options: WorkerOptions) {
   let dom: Awaited<ReturnType<typeof importEnvironment>>
 
   try {
-    dom = await importEnvironment(root, environment)
+    dom = await importEnvironment(root, environment, options.domBundle)
   }
   catch (error) {
     throw new Error(`Install ${environment} in the test project to use the ${environment} environment`, { cause: error })

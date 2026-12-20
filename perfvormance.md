@@ -2,21 +2,34 @@
 
 Measured 2026-12-19 with Node v26.15.0 on Linux/x64. Upstream runs use two test workers and the existing compatibility configurations.
 
-## Fresh benchmark rerun (2026-12-20)
+## Benchmark suite rerun (2026-12-20)
 
-The full upstream matrix was rerun with three samples per runner and four workers. All runs matched test counts; the custom runner was faster on Zustand, Zod, and VueUse unit.
+Ran `pnpm benchmark:upstream` (three samples per runner, four workers) against the working tree, which includes uncommitted changes under `src/`. The report is in [BENCHMARKS.md](./BENCHMARKS.md), which also has the individual samples.
 
-| Suite | Vitest wall median (s) | Custom wall median (s) | Vitest / custom wall | Vitest RSS (MiB) | Custom RSS (MiB) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| React Query | 7.75 | 7.76 | 1.00x | 253.1 | 1190.1 |
-| Vue reactivity | 1.75 | 1.92 | 0.91x | 502.0 | 514.9 |
-| Zustand | 3.10 | 2.63 | 1.18x | 175.8 | 767.3 |
-| Zod | 20.27 | 13.78 | 1.47x | 470.3 | 1143.4 |
-| Vite | 1.74 | 2.29 | 0.76x | 261.3 | 607.5 |
-| VueUse server | 0.61 | 0.76 | 0.80x | 184.6 | 257.5 |
-| VueUse unit | 27.22 | 24.38 | 1.12x | 263.6 | 1062.5 |
+| Suite | Vitest wall median (s) | Custom wall median (s) | Vitest / custom wall | Vitest RSS (MiB) | Custom RSS (MiB) | Parity |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| React Query | 6.63 | 6.20 | 1.07x | 255.4 | 1137.6 | match |
+| Vue reactivity | 1.58 | 1.39 | 1.14x | 495.2 | 494.6 | match |
+| Zustand | 2.58 | 1.90 | 1.36x | 175.7 | 711.5 | match |
+| Zod | 17.81 | 10.43 | not comparable | 490.5 | 1139.7 | **mismatch** |
+| Vite | 1.59 | 2.16 | 0.74x | 268.0 | 617.2 | match |
+| VueUse server | 0.60 | 0.69 | 0.87x | 178.2 | 245.3 | match |
+| VueUse unit | 28.19 | 21.18 | 1.33x | 260.3 | 980.8 | match |
 
-The full individual samples and parity counts are in [BENCHMARKS.md](./BENCHMARKS.md).
+**Zod is a correctness regression, not a speedup.** In two Zod-only reruns (`pnpm benchmark:upstream --suite zod`, latest at 19:30 local time), all six custom samples failed `packages/zod/src/v4/classic/tests/error.test.ts` > `safeParse builds the error on first read` > `result keeps fast properties` (2897/1/0/0 instead of 2898/0/0/0). That test asserts V8 fast-property layout with `%HasFastProperties`, so it is sensitive to how the runner evaluates modules. The 10.43 s custom median comes from runs that failed, so it is not a valid comparison. The 17:14 full-suite run had one passing custom sample, and earlier 2026-12-20 measurements reported Zod parity as matching, so this looks like a recent change. The likely cause is among the uncommitted `src/` changes, but I have not isolated it.
+
+Elsewhere, the custom runner was faster on React Query, Vue reactivity, Zustand, and VueUse unit, and slower on Vite and VueUse server. Peak RSS stays two to four times Vitest's on the larger suites.
+
+### Node-only benchmark (`pnpm benchmark`)
+
+Baseline: Vitest 4.1.5. Medians with ranges in brackets, three samples per runner.
+
+| Workload | Custom (ms) | Baseline (ms) | Baseline / custom |
+| --- | ---: | ---: | ---: |
+| startup-ts (1 file) | 234.3 [229.3–268.1] | 393.6 [359.2–430.1] | 1.68x |
+| node-100 (100 files) | 1981.6 [1937.5–2069.0] | 5516.3 [5498.6–5569.1] | 2.78x |
+
+The react-jsdom and react-happy-dom workloads did not run. The baseline Vitest installed in pnpm's store cannot resolve `jsdom` from the generated temporary project (`ERR_MODULE_NOT_FOUND`), so the script aborts before measuring them. Those workloads need a flat-installed baseline Vitest.
 
 A fresh three-sample JS DOM scaling run of 32 tiny files measured median wall time and peak RSS:
 
@@ -127,6 +140,57 @@ Fresh measurements on the updated build, with three samples per configuration an
 The synthetic run used the scaling benchmark with `--files 32 --workers 4,8 --samples 3 --environment jsdom`. React Query used the existing TanStack compatibility config, default isolation, and worker order 4, 8, 8, 4, 4, 8. Every run passed its exact expected counts: 32/0/0/0 and 449/0/0/0 respectively. Workload invocations did not overlap.
 
 Eight workers were faster in this batch but consumed more CPU and memory. These are post-change checks, not a new paired before/after experiment; do not infer a fresh percentage improvement from the earlier spare-worker measurements. The shared host and the spread in four-worker React Query timings reinforce the need to benchmark representative workloads rather than change the default worker count. No isolation or worker-count default was changed, and further per-file initialization optimizations remain future work.
+
+### Isolated worker startup profile (2026-12-20)
+
+At `7f43efe` on Node v26.15.0, the largest runner-controlled phase for jsdom was loading the cached DOM library, not installing globals or creating the thread. React Query also spent more time loading its setup file than getting the worker ready.
+
+Median elapsed milliseconds per worker, four workers, 24 isolated files per workload:
+
+| Phase | Tiny Node | Tiny jsdom | React Query |
+| --- | ---: | ---: | ---: |
+| Spawn to Node preload probe | 15 | 13 | 14 |
+| Preload probe to worker entry (includes static imports) | 73 | 77 | 79 |
+| DOM library load | - | 188 | 200 |
+| Window construction | - | 42 | 42 |
+| Remaining environment setup | - | 18 | 17 |
+| **Spawn to ready for file** | **88** | **347** | **357** |
+| Setup files | <1 | <1 | 408 |
+| Test module collection | 7 | 7 | 50 |
+| Test execution through file cleanup | 2 | 3 | 183 |
+
+One instrumented run per column, using monotonic timestamps in a temporary compiled copy, a fresh compile cache per invocation and existing DOM bundles. The tiny TypeScript files checked arithmetic and, in jsdom, element creation. React Query used the TanStack compatibility config. Excluded the one prewarmed tiny jsdom worker because its library load overlaps parent startup; React Query's config references the upstream environment rather than naming it, so none was prewarmed. The ready row measures spawn through receipt of the run command, before snapshot configuration. Medians are independent, workers overlap, and the preload, module hooks and logging add overhead. These are not additive wall-time savings.
+
+**Two different jsdom versions load in each React Query worker.** In a follow-up run, `@testing-library/react-render-stream` took a median 270 ms of 425 ms of setup. A separate module-cache probe confirmed that all 24 workers already had the runner's jsdom 27.4.0 bundle loaded before that import, and all 24 gained the dependency's native jsdom 25.0.1 entry during it. The import timing includes other dependencies too. Do not alias these versions together or attribute the entire setup cost to the runner.
+
+To test whether ESM interop was the main cost, a temporary build loaded only the cached CommonJS DOM bundle with `createRequire` instead of dynamic import. Uninstrumented four-worker wall times in seconds, three fresh-cache runs per build in A/B, B/A, A/B order:
+
+| Workload | Current import (A) | Direct require (B) |
+| --- | --- | --- |
+| 24 tiny jsdom files | 2.57, 2.53, 2.57 | 2.41, 2.51, 2.47 |
+| React Query | 7.92, 8.18, 8.05 | 10.91, 7.88, 10.88 |
+
+All runs passed exactly 24 or 449 tests with no failures, skips or todos. The small synthetic improvement did not carry over reliably to React Query, so direct loading alone was not adopted at this stage.
+
+### Moving DOM bundle resolution out of workers (2026-12-20)
+
+The parent now caches successful bundle paths per environment for the run and retries misses while the background build completes. Ordinary DOM workers skip importing the runner's bundle helper and repeating package resolution, stat and cache-key computation. The initial speculative worker can still look up the bundle before the parent knows the config. Workers load the CommonJS file directly without ESM named-export scanning. Only the path is shared, not the evaluated library, globals or window.
+
+Four workers, default isolation, Node v26.15.0, three runs per build with fresh compile caches and warm DOM bundles. Baseline `7f43efe` and final build ran sequentially in A/B, B/A, A/B order. Values are medians; CPU is user plus system and RSS is process peak.
+
+| Workload | Wall s, before / after | CPU s, before / after | RSS MiB, before / after |
+| --- | ---: | ---: | ---: |
+| 32 tiny Node files | 1.09 / 1.05 | 4.42 / 4.34 | 211 / 211 |
+| 32 tiny jsdom files | 3.58 / 3.36 | 17.61 / 16.16 | 562 / 513 |
+| 32 tiny happy-dom files | 1.78 / 1.69 | 7.76 / 7.40 | 311 / 298 |
+| Zustand | 2.84 / 2.45 | 11.16 / 11.01 | 756 / 716 |
+| React Query | 8.23 / 8.13 | 41.99 / 41.65 | 1299 / 1263 |
+
+Each tiny file checked array equality and, for DOM runs, element creation. All samples passed exactly 32, 289 or 449 tests respectively, with no skips or todos. Wall times were noisy: one updated jsdom run took 6.24 s and one baseline Zustand run took 5.43 s. The jsdom CPU and RSS reductions are more persuasive than small wall-time differences. Node is a control, not a claimed speedup.
+
+Shared Jest imports were bundled at build time for comparison. Acorn remained eagerly loaded. In 20 alternating full Zod runs (e330964, Node 26.15.0, four workers, fresh compile cache per run), the unbundled build passed all 2,898 tests in 10/10 runs. The bundled build failed only `safeParse builds the error on first read > result keeps fast properties` in 10/10 runs. Median wall time fell from 14.665 s to 12.41 s and median user + system CPU time from 56.89 s to 49.10 s. All 34 CLI checks passed with bundling.
+
+The subsequent Chai-based implementation removed the Jest bundle and uses local equality and spy implementations plus `@vitest/pretty-format`. All 36 CLI checks passed. Zod still failed the same fast-properties assertion in a full four-worker run (2,897 passed, 1 failed). The timings above compare the two earlier Jest builds, not the Chai implementation.
 
 ## Bulk inline snapshot updates
 

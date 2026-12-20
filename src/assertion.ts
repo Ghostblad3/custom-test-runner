@@ -1,12 +1,12 @@
-import type { Expect, Matchers as JestMatchers } from 'expect'
-import { assert, expect as chaiExpect, should } from 'chai'
-import { expect as jestExpect } from 'expect'
+import { assert, Assertion, expect as chaiExpect, should, util } from 'chai'
+import { assertionApi, invokeMatcher } from './assertion/runtime.js'
 import { assertions } from './runner.js'
 import { addSnapshotSerializer } from './snapshots.js'
 import { waitForResult } from './vi.js'
-import { chaiSpies, customMatchers, type BoundMatchers } from './assertion/matchers.js'
+import { chaiSpies, type BoundMatchers } from './assertion/matchers.js'
 
-export interface Matchers<R extends void | Promise<void> = void> extends JestMatchers<R> {}
+type Bound<R> = { [K in keyof BoundMatchers]: (...args: Parameters<BoundMatchers[K]>) => R }
+export interface Matchers<R extends void | Promise<void> = void> extends Bound<R> {}
 
 const matcherAliases = {
   toThrowError: 'toThrow',
@@ -16,8 +16,7 @@ const matcherAliases = {
 } as const
 
 type Methods<R extends void | Promise<void>> = Matchers<R> &
-  { [K in keyof typeof matcherAliases]: JestMatchers<R>[(typeof matcherAliases)[K]] } &
-  { [K in keyof BoundMatchers]: (...args: Parameters<BoundMatchers[K]>) => R }
+  { [K in keyof typeof matcherAliases]: Matchers<R>[(typeof matcherAliases)[K]] }
 type ChaiSpies = { [K in keyof typeof chaiSpies]: (...args: unknown[]) => ChaiChain }
 type ChaiSpyProperties = {
   [K in 'called' | 'calledOnce' | 'calledTwice' | 'calledThrice']: ChaiChain
@@ -65,7 +64,11 @@ function isMatcherAlias(key: PropertyKey): key is keyof typeof matcherAliases {
   return Object.hasOwn(matcherAliases, key)
 }
 
-function assertProxy(jest: object, chai: () => object, soft: boolean, message?: string): object {
+function isAssertion(value: unknown): value is Chai.Assertion {
+  return value instanceof Assertion
+}
+
+function wrap(value: unknown, soft: boolean, message?: string) {
   function failed(error: unknown) {
     const detail = customMessage(error, message)
     const context = assertions.getStore()
@@ -77,75 +80,73 @@ function assertProxy(jest: object, chai: () => object, soft: boolean, message?: 
     context.softErrors.push(detail)
   }
 
-  return new Proxy(jest, {
-    get(target, prop) {
-      if (prop === 'then') return undefined
+  function run(action: () => unknown) {
+    try {
+      const result = action()
 
-      prop = matcherKey(prop)
+      if (!(result instanceof Promise)) return result
 
-      if (prop === 'not' && prop in target)
-        return assertProxy(
-          Object(Reflect.get(target, prop)),
-          () => {
-            const inverse = Reflect.get(chai(), prop)
+      const pending = result.catch(failed)
 
-            return inverse && typeof inverse === 'object' ? inverse : nullChai
-          },
-          soft,
-          message,
-        )
-      if ((prop === 'resolves' || prop === 'rejects') && prop in target) {
-        return assertProxy(Object(Reflect.get(target, prop)), () => nullChai, soft, message)
-      }
+      if (soft) assertions.getStore()?.pending.push(pending)
 
-      const owner = prop in target ? target : chai()
+      return pending
+    } catch (error) {
+      return failed(error)
+    }
+  }
 
-      try {
-        const method = Reflect.get(owner, prop)
+  function asyncChain(mode: 'resolves' | 'rejects', negate = false): object {
+    return new Proxy({}, {
+      get(_, prop) {
+        if (prop === 'then') return undefined
+        if (prop === 'not') return asyncChain(mode, !negate)
 
-        if (typeof method === 'function') {
-          if (!soft && message === undefined) {
-            return owner === target
-              ? method
-              : new Proxy(method, { apply: (fn, _, args) => Reflect.apply(fn, owner, args) })
-          }
+        return (...args: unknown[]) => run(async () => {
+          const input = mode === 'rejects' && typeof value === 'function' ? value() : value
 
-          return (...args: unknown[]) => {
-            try {
-              const result = Reflect.apply(method, owner, args)
+          if (!input || typeof input.then !== 'function') throw new TypeError(`Expected a promise for .${mode}`)
 
-              if (result instanceof Promise) {
-                const pending = result.catch(failed)
+          const outcome = await Promise.resolve(input).then(
+            received => ({ mode: 'resolves', received }),
+            received => ({ mode: 'rejects', received }),
+          )
 
-                if (soft) assertions.getStore()?.pending.push(pending)
+          if (outcome.mode !== mode) throw new Error(`Expected promise to ${mode.slice(0, -1)} but it ${mode === 'rejects' ? 'resolved' : 'rejected'}`, { cause: outcome.received })
 
-                return pending
-              }
+          return invokeMatcher(String(matcherKey(prop)), outcome.received, args, negate, mode)
+        })
+      },
+    })
+  }
 
-              return result
-            } catch (error) {
-              return failed(error)
-            }
-          }
-        }
-        if (owner !== target && method && typeof method === 'object') {
-          return assertProxy({}, () => method, soft, message)
+  function chain(owner: Chai.Assertion): object {
+    return new Proxy(owner, {
+      get(target, key) {
+        if (key === 'then') return undefined
+        if (key === 'resolves' || key === 'rejects') return asyncChain(key)
+        if (key === 'not') {
+          const inverse = chaiExpect(value)
+
+          util.transferFlags(target, inverse)
+
+          return chain(inverse.not)
         }
 
-        return method
-      } catch (error) {
-        return failed(error)
-      }
-    },
-  })
-}
+        const member = run(() => Reflect.get(target, matcherKey(key)))
 
-const nullChai = Object.create(null) as object
+        if (typeof member === 'function') {
+          return new Proxy(member, {
+            apply: (method, _, args) => run(() => Reflect.apply(method, target, args)),
+          })
+        }
 
-function wrap(value: unknown, soft: boolean, message?: string) {
-  let chai: object | undefined
+        return isAssertion(member) ? chain(member) : member
+      },
+    })
+  }
 
-  return assertProxy(jestExpect(value), () => (chai ??= chaiExpect(value)), soft, message)
+  return chain(chaiExpect(value))
 }
 
 function poll(callback: () => unknown, options: PollOptions = {}) {
@@ -161,19 +162,14 @@ function poll(callback: () => unknown, options: PollOptions = {}) {
 
           return (...args: unknown[]) =>
             waitForResult(async () => {
-              const assertion = jestExpect(await callback())
-              const owner = negate ? assertion.not : assertion
-              const matcher = Reflect.get(owner, key)
-
               if (
-                typeof matcher !== 'function' ||
                 key === 'toThrow' ||
                 String(key).includes('Snapshot')
               ) {
                 throw new TypeError(`Unsupported poll matcher: ${String(key)}`)
               }
 
-              await Reflect.apply(matcher, owner, args)
+              await invokeMatcher(String(key), await callback(), args, negate)
             }, {
               ...options,
               message: options.message ?? `Assertion did not pass within ${options.timeout ?? 1000} ms`,
@@ -215,9 +211,9 @@ const staticMethods = {
 
 const runtime = Object.assign(
   (value: unknown, message?: string) => wrap(value, false, message) as RuntimeAssertion,
-  jestExpect,
+  assertionApi,
   staticMethods,
 )
 
-export const expect = runtime as Omit<Expect, keyof RuntimeExpect> & RuntimeExpect
+export const expect = runtime as typeof assertionApi & RuntimeExpect
 export { assert, should }

@@ -572,22 +572,43 @@ test('renders React with both isolated DOM environments and a Vite alias', async
 
 for (const environment of ['jsdom', 'happy-dom']) {
   test(`loads ${environment} from the cached bundle`, async (t) => {
-    const { run } = await fixture(t, {
+    const { cwd, run, runWithEnv } = await fixture(t, {
+      'track-dom.mjs': `
+        import { registerHooks } from 'node:module'
+        import { isMainThread } from 'node:worker_threads'
+        if (!isMainThread) {
+          globalThis.domLoads = []
+          registerHooks({
+            load(url, context, next) {
+              if (url.endsWith('/dom-bundle.js') || /\\/${environment}-[a-f0-9]+\\.cjs$/.test(url))
+                globalThis.domLoads.push(url)
+              return next(url, context)
+            },
+          })
+        }
+      `,
       'dom.test.ts': `
+        // @custom-test-runner-environment ${environment}
         import { expect, test } from 'custom-test-runner'
         test('computes styles', () => {
+          if (process.env.CHECK_DOM_LOADS) {
+            expect(globalThis.domLoads).toHaveLength(1)
+            expect(globalThis.domLoads[0]).toContain('/${environment}-')
+          }
           document.body.innerHTML = '<p style="display:none">x</p>'
           expect(getComputedStyle(document.querySelector('p')).display).toBe('none')
           expect(typeof XMLHttpRequest).toBe('function')
         })
       `,
     })
-    // The first run builds the bundle in the background; the second one loads it.
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const { stdout, stderr } = await run('--environment', environment)
-      assert.equal(stderr, '')
-      assert.match(stdout, /1 passed, 0 failed/)
-    }
+    // Warm the cache, then use the file override to exercise a non-prewarmed worker.
+    await run('--environment', environment)
+    const { stdout, stderr } = await runWithEnv({
+      CHECK_DOM_LOADS: '1',
+      NODE_OPTIONS: `--import=${JSON.stringify(join(cwd, 'track-dom.mjs'))}`,
+    })
+    assert.equal(stderr, '')
+    assert.match(stdout, /1 passed, 0 failed/)
   })
 }
 
@@ -733,6 +754,72 @@ test('mocks class constructors, methods, and accessors without running the origi
   assert.equal(stderr, '')
   assert.match(stdout, /1 passed, 0 failed/)
 })
+test('shares asymmetric equality across Chai matchers, collections and mock calls', async (t) => {
+  const { run } = await fixture(t, {
+    'equality.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      test('matches cyclic data and distinguishes strict keys', async () => {
+        expect.extend({
+          toBeEven(value) { return { pass: value % 2 === 0, message: () => 'expected even' } }
+        })
+        const a = { values: new Set([2, 3]) }
+        const b = { values: new Set([3, expect.toBeEven()]) }
+        a.self = a
+        b.self = b
+        expect(a).toEqual(b)
+        const assertion = expect(3)
+        assertion.not.toBeEven()
+        assertion.toBe(3)
+        expect({ x: undefined }).toEqual({})
+        expect({ x: undefined }).not.toStrictEqual({})
+        const fn = vi.fn()
+        vi.when(fn).calledWith(b).thenReturnOnce('matched')
+        expect(fn(a)).toBe('matched')
+        expect(fn).to.have.been.calledWith(b)
+        await expect(Promise.resolve(3)).resolves.not.toBeEven()
+        const original = globalThis.Map
+        try {
+          delete globalThis.Map
+          expect({ nested: true }).toEqual({ nested: true })
+        } finally {
+          globalThis.Map = original
+        }
+      })
+    `,
+  })
+  const { stdout } = await run()
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
+test('tracks thrown calls and restores inherited spies and temporary implementations', async (t) => {
+  const { run } = await fixture(t, {
+    'spy.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      test('keeps queued calls and descriptors intact', async () => {
+        const target = Object.create({ get value() { return 2 }, read() { return this.value } })
+        const getter = vi.spyOn(target, 'value', 'get').mockReturnValue(4)
+        const read = vi.spyOn(target, 'read').mockImplementationOnce(() => { throw Error('once') })
+        await expect(read.withImplementation(() => 7, async () => {
+          expect(target.read()).toBe(7)
+          throw Error('callback')
+        })).rejects.toThrow('callback')
+        expect(() => target.read()).toThrow('once')
+        expect(target.read()).toBe(4)
+        expect(read).toHaveReturnedTimes(2)
+        expect(read.mock.results[1].type).toBe('throw')
+        expect(read.mock.contexts[2]).toBe(target)
+        expect(getter).toHaveBeenCalledOnce()
+        vi.restoreAllMocks()
+        expect(Object.hasOwn(target, 'value')).toBe(false)
+        expect(Object.hasOwn(target, 'read')).toBe(false)
+        expect(target.read()).toBe(2)
+      })
+    `,
+  })
+  const { stdout } = await run()
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
 test('consumes conditional mock behaviors without consuming queued fallbacks', async (t) => {
   const { run } = await fixture(t, {
     'when.test.ts': `

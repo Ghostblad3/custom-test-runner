@@ -1,4 +1,4 @@
-import type { Mock } from 'jest-mock'
+import type { Mock } from './spy.js'
 
 type MockFactory = (implementation?: (...args: unknown[]) => unknown) => Mock
 

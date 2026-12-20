@@ -8,6 +8,8 @@ See the [Vitest compatibility matrix](./VITEST-COMPATIBILITY.md) for supported A
 
 Requires Node 22.18+, 24, or 26+. Build and pack the local project with `pnpm install`, `pnpm build`, and `pnpm pack`, then install the resulting tarball as a dev dependency in your test project.
 
+`pnpm build` runs TypeScript, then uses Rolldown to prebundle the runner, assertions, mocks, snapshots, and their dependencies into shared ESM chunks. The worker and test imports share the same runtime state. DOM libraries are still bundled separately at runtime.
+
 ```ts
 // custom-test-runner.config.ts
 import { defineConfig } from 'custom-test-runner/config'
@@ -33,7 +35,7 @@ Workers are created on demand within the `--maxWorkers` limit, without per-worke
 
 Install `jsdom` or `happy-dom` separately when using that environment. Node is the default. Override the environment for a file with `// @custom-test-runner-environment happy-dom`; existing `@vitest-environment` annotations also work. The runner reads `custom-test-runner.config.*` first and otherwise uses `vite.config.*`. Keep your Vite plugins, aliases, and other shared settings in the config the runner loads. A separate runner config does not automatically merge with the app config.
 
-The jsdom and happy-dom environments load the DOM library from a single-file bundle cached in the OS temp directory, which cuts per-worker startup (about 12% less CPU on a 130-file jsdom suite; happy-dom's import drops from about 125 ms to about 35 ms per worker). The first run builds the bundle in the background and may be slightly slower; later runs use it. If the bundle can't be built or loaded the runner falls back to the normal import.
+The jsdom and happy-dom environments use a single-file CommonJS bundle cached in the OS temp directory. The parent resolves each available bundle once per run and passes its path to workers. Each isolated worker loads its own copy and creates a fresh window. The first run builds the bundle in the background and may be slightly slower; later runs use it. If the bundle can't be built or loaded the runner falls back to the normal import.
 
 ## Migrate a suite
 
@@ -47,6 +49,8 @@ The jsdom and happy-dom environments load the DOM library from a single-file bun
 | Types | Import `expectTypeOf` and `assertType` from the runner. Run `tsc --noEmit` separately; running a test does not type-check it. |
 
 Supported test APIs include suites, hooks, `.each` array and table cases, `.for` array cases, `.only`, `.skip`, `.skipIf`, `.runIf`, `.todo`, Jest-style and Chai assertions, custom and asymmetric matchers, assertion counts, `expect.soft`, `expect.poll`, snapshots, spies, and fake timers. Unlike `.each`, `.for` passes the whole row as its first argument and the test context as its second.
+
+Jest-style matchers are registered as Chai plugins. Assertions and conditional mocks share the runner's equality checks, and spies record calls locally. The snapshot engine uses `@vitest/pretty-format` for serialization. Neither the Jest nor the Vitest runner is required.
 
 Register per-test cleanup with `onTestFinished` from the test context or as an import. Callbacks run in reverse registration order after `afterEach`, even when the test fails. Set `test.clearMocks: true` to clear call history without changing mock implementations, or `test.restoreMocks: true` to restore active spies. `test(name, { retry: 1 }, callback)` reruns a failed test once, including its per-test hooks and cleanup.
 

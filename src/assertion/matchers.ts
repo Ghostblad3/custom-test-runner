@@ -1,5 +1,6 @@
 import { Assertion, util } from 'chai'
-import { expect as jestExpect } from 'expect'
+import { assertionApi, invokeMatcher } from './runtime.js'
+import type { coreMatchers } from './core.js'
 import { mockExhausted } from '../conditions.js'
 import { snapshotMatchers } from '../snapshots.js'
 import { resolvedResults } from '../vi.js'
@@ -22,12 +23,10 @@ function spyOrder(spy: unknown): number | undefined {
   return state.mock.invocationCallOrder[0]
 }
 
-/** Creates the common matcher result consumed by Jest's expect runtime. */
 function match(pass: boolean, explanation: string) {
   return { pass, message: () => `Expected value ${pass ? 'not ' : ''}${explanation}` }
 }
 
-/** Adds project and snapshot matchers to Jest's shared expect instance. */
 export const customMatchers = {
   ...snapshotMatchers,
   toBeNullable(value: unknown) {
@@ -138,7 +137,7 @@ export const customMatchers = {
   },
 }
 
-jestExpect.extend(customMatchers)
+assertionApi.extend(customMatchers)
 
 /** Maps Chai spy assertion spellings to the compatible Jest matchers. */
 export const chaiSpies = {
@@ -156,18 +155,10 @@ export const chaiSpies = {
   calledAfter: 'toHaveBeenCalledAfter',
 } as const
 
-/** Invokes a Jest spy matcher with the assertion's current value and negation. */
 function invokeChaiSpy(context: object, name: string, args: unknown[]): void {
-  const assertion = jestExpect(util.flag(context, 'object'))
-  const target = util.flag(context, 'negate') ? assertion.not : assertion
-  const method = Reflect.get(target, name)
-
-  if (typeof method !== 'function') throw new TypeError(`Unknown spy assertion: ${name}`)
-
-  Reflect.apply(method, target, args)
+  invokeMatcher(name, util.flag(context, 'object'), args, !!util.flag(context, 'negate'))
 }
 
-// Keep Chai's spy chains backed by Jest so both assertion APIs share mock semantics.
 for (const [name, matcher] of Object.entries(chaiSpies)) {
   Assertion.addMethod(name, function (...args: unknown[]) {
     invokeChaiSpy(this, matcher, args)
@@ -189,8 +180,9 @@ for (const [name, count] of [
   })
 }
 
+type Matchers = typeof customMatchers & typeof coreMatchers
 export type BoundMatchers = {
-  [K in keyof typeof customMatchers]: (typeof customMatchers)[K] extends (
+  [K in keyof Matchers]: Matchers[K] extends (
     actual: never,
     ...args: infer A
   ) => unknown
@@ -198,4 +190,4 @@ export type BoundMatchers = {
     : never
 }
 
-export type { MatcherContext } from 'expect'
+export type { MatcherContext } from './runtime.js'
