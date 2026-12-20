@@ -31,11 +31,17 @@ Run `pnpm exec custom-test-runner`. Pass a path substring to select files, `-t` 
 
 By default (`test.isolate: true`), every test file runs in a fresh worker, even with `--maxWorkers 1`. Set `test.isolate: false` to reuse a worker for successive files with the same environment. Files in a reused worker share globals, the DOM, and cached dependencies. Setup files still run once per test file, and hooks and test registrations are local to the file. With multiple workers, don't rely on any two files sharing state or on a particular scheduling order.
 
+**Experimental:** `test: { isolate: 'vm' }` reuses a worker for Node, jsdom or happy-dom files but creates a new VM global, runner, module registry and (for DOM environments) window per file. Failed files retire their worker. The CLI enables Node's experimental VM modules in these workers; Node may print an experimental warning.
+
+Use `true` for the strongest isolation. VM contexts are not a sandbox: Node built-ins, process internals, and the jsdom library itself are shared. If `ssr.external` lists a `file://` URL or `.node` entry, the entire run uses fresh workers so native bindings receive values from the same realm. For other native addons or synchronous `require()` of ESM, set `isolate: true` explicitly. Avoid VM mode for tests that mutate shared objects, leave I/O running, or change installed dependencies. VM mode can reduce startup time but increase peak memory. Compare results and memory on your suite before adopting it.
+
 Workers are created on demand within the `--maxWorkers` limit, without per-worker spares. Benchmark worker counts on your own suite: more workers can increase startup contention and memory use rather than improve runtime. Keep isolation enabled unless your suite supports shared state.
 
 Install `jsdom` or `happy-dom` separately when using that environment. Node is the default. Override the environment for a file with `// @custom-test-runner-environment happy-dom`; existing `@vitest-environment` annotations also work. The runner reads `custom-test-runner.config.*` first and otherwise uses `vite.config.*`. Keep your Vite plugins, aliases, and other shared settings in the config the runner loads. A separate runner config does not automatically merge with the app config.
 
-The jsdom and happy-dom environments use a single-file CommonJS bundle cached in the OS temp directory. The parent resolves each available bundle once per run and passes its path to workers. Each isolated worker loads its own copy and creates a fresh window. The first run builds the bundle in the background and may be slightly slower; later runs use it. If the bundle can't be built or loaded the runner falls back to the normal import.
+The jsdom and happy-dom environments use a single-file CommonJS bundle cached in the OS temp directory. The parent resolves each available bundle once per run and passes its path to workers. The first run normally builds the bundle in the background and falls back to a normal import until it's ready.
+
+In VM mode, happy-dom waits for the first bundle build. Each worker compiles the bundle once but evaluates it separately in each file's context so that DOM prototypes are not shared. If the bundle can't be built, happy-dom uses fresh workers instead.
 
 ## Migrate a suite
 
@@ -94,7 +100,7 @@ This is not a drop-in replacement for the full Vitest runner. It does not provid
 - `pnpm test` builds and exercises the CLI with temporary TypeScript and React projects.
 - `pnpm typecheck` checks the runner and its public declarations.
 - `BASELINE_VITEST=/path/to/separate/vitest/vitest.mjs pnpm benchmark` compares median process runtime on one TypeScript file, 100 Node test files, and 20 React test files under each DOM. It alternates runs, uses the same worker limit and DOM dependencies, and fails if any median exceeds the baseline.
-- After building, `node benchmarks/scaling.mjs --files 1,32 --workers 1,2,4,8 --samples 3` measures worker scaling with and without isolation. Add `--environment jsdom` or `--environment happy-dom` for a DOM workload and `--output /tmp/scaling.json` to retain individual samples. Requires Linux GNU `time`; validates exact test counts and reports wall time, CPU, and peak process RSS. These intentionally tiny tests expose runner overhead, not application-suite throughput. See the [scaling investigation](./perfvormance.md#worker-scaling-investigation-2026-12-20).
+- After building, `node benchmarks/scaling.mjs --files 1,32 --workers 1,2,4,8 --samples 3` compares fresh workers, VM isolation and shared workers. Add `--environment jsdom` or `--environment happy-dom` for a DOM workload and `--output /tmp/scaling.json` to retain individual samples. Requires Linux GNU `time`; validates exact test counts and reports wall time, CPU, and peak process RSS. These intentionally tiny tests expose runner overhead, not application-suite throughput. See the [scaling investigation](./perfvormance.md#worker-scaling-investigation-2026-12-20).
 
 The CLI enables Node's compile cache to avoid recompiling dependencies in every isolated worker. Workers flush the cache once when they finish, not between files when reusing a worker. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
 

@@ -19,7 +19,7 @@ export function createFileWorker(
   prewarmed?: PrewarmedWorker,
 ) {
   const external = environment.config.resolve.external
-  const worker = prewarmed?.take() ?? spawnWorker()
+  const worker = options.isolate === 'vm' ? spawnWorker(undefined, true) : prewarmed?.take() ?? spawnWorker()
   let pending: { resolve(value: WorkerCompletion): void; reject(error: Error): void } | undefined
   let failure: Error | undefined
   let closed = false

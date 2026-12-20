@@ -73,7 +73,7 @@ try {
     }
     await writeFile(join(project, 'package.json'), '{"type":"module","private":true}')
     await writeFile(join(project, 'custom-test-runner.config.mjs'),
-      `export default { test: { isolate: process.env.SCALING_ISOLATE === 'true' } }\n`)
+      `export default { test: { isolate: process.env.SCALING_ISOLATE === 'vm' ? 'vm' : process.env.SCALING_ISOLATE === 'true' } }\n`)
     for (let index = 0; index < count; index++) {
       await writeFile(join(project, `sample-${index}.test.ts`), `
 import { expect, test } from 'custom-test-runner'
@@ -95,7 +95,7 @@ test('range ${index}', () => {
   // Populate the shared DOM bundle before timing; each measured run still gets a fresh compile cache.
   await measure({ files: Math.min(...files), workers: 1, isolate: true }, -1)
   const scenarios = files.flatMap(count => workers.flatMap(workerCount =>
-    [true, false].map(isolate => ({ files: count, workers: workerCount, isolate }))))
+    [true, 'vm', false].map(isolate => ({ files: count, workers: workerCount, isolate }))))
   for (let sample = 0; sample < samples; sample++) {
     for (const scenario of sample % 2 ? scenarios.toReversed() : scenarios) {
       const run = await measure(scenario, sample)

@@ -12,7 +12,7 @@ export interface WorkerOptions {
   restoreMocks: boolean
   clearMocks: boolean
   vitestAlias: boolean
-  isolate: boolean
+  isolate: boolean | 'vm'
   update: boolean
   name?: string
   testTimeout: number

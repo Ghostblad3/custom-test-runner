@@ -3,7 +3,7 @@ import type { Environment, TestConfig } from '../config.js'
 import type { TestResult } from '../runner.js'
 import { readFile } from 'node:fs/promises'
 import { basename, relative } from 'node:path'
-import { findDomBundle } from '../dom-bundle.js'
+import { buildDomBundle, findDomBundle } from '../dom-bundle.js'
 import { createHoistTransform } from '../modules/hoists.js'
 import { errorText, isEnvironment } from './config.js'
 import type { PrewarmedWorker } from './prewarm.js'
@@ -16,7 +16,7 @@ interface ExecutionOptions {
   test: TestConfig
   setup: string[]
   vitestAlias: boolean
-  isolate: boolean
+  isolate: boolean | 'vm'
   update: boolean
   name?: string
   testTimeout: number
@@ -37,17 +37,31 @@ export async function runTestFiles(
 
     if (!environment) throw new Error('Vite SSR environment is required')
 
+    // Explicit native entry points can pass realm-sensitive values to Node addons.
+    const external = environment.config.resolve.external
+    const nativeEntry = Array.isArray(external) && external.some(id => id.startsWith('file://') || id.endsWith('.node'))
     const rewriteHoists = createHoistTransform()
     const bundles = new Map<Environment, string>()
+    let happyDomBuild: Promise<void> | undefined
     let next = 0
 
-    function workerOptions(mode: Environment) {
+    async function workerOptions(mode: Environment) {
       const settings = createWorkerOptions(options, mode)
 
+      if (nativeEntry && settings.isolate === 'vm') settings.isolate = true
       if (mode === 'node') return settings
 
       // Retry misses: the first run can finish building the bundle during execution.
-      const domBundle = bundles.get(mode) ?? findDomBundle(options.root, mode)
+      let domBundle = bundles.get(mode) ?? findDomBundle(options.root, mode)
+
+      if (!domBundle && mode === 'happy-dom' && settings.isolate === 'vm') {
+        happyDomBuild ??= buildDomBundle(options.root, mode)
+
+        await happyDomBuild
+        domBundle = findDomBundle(options.root, mode)
+
+        if (!domBundle) return { ...settings, isolate: true, domBundle: null }
+      }
 
       if (domBundle) bundles.set(mode, domBundle)
 
@@ -85,7 +99,7 @@ export async function runTestFiles(
 
             if (worker && worker.environment !== fileEnvironment) await closeWorker()
 
-            worker ??= createFileWorker(environment, workerOptions(fileEnvironment), rewriteHoists, prewarmed)
+            worker ??= createFileWorker(environment, await workerOptions(fileEnvironment), rewriteHoists, prewarmed)
 
             const { results: fileResults, reusable } = await worker.run(file)
 

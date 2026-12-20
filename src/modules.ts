@@ -129,7 +129,7 @@ export function createModuleLoader(
 
   const evaluator: ModuleEvaluator = {
     startOffset: base.startOffset,
-    runExternalModule: (file) => base.runExternalModule(file),
+    runExternalModule: (file) => import(file),
     async runInlinedModule(context, code, module) {
       const staticImport = context[ssrImportKey]
       const dynamicImport = context[ssrDynamicImportKey]

@@ -43,15 +43,20 @@ export async function main(prewarmed?: PrewarmedWorker) {
   const { test = {}, ...viteConfig } = config
   const isolate = test.isolate ?? true
 
-  if (typeof isolate !== 'boolean') throw new TypeError('isolate must be a boolean')
+  if (typeof isolate !== 'boolean' && isolate !== 'vm')
+    throw new TypeError('isolate must be a boolean or "vm"')
 
   const vitestAlias = values['vitest-alias'] ?? test.vitestAlias ?? false
   const root = resolve(cwd, values.root ? '.' : (viteConfig.root ?? '.'))
   const mode = values.environment ?? test.environment ?? 'node'
 
   if (!isEnvironment(mode)) throw new Error(`Unsupported test environment: ${mode}`)
+
+  if (isolate === 'vm') await prewarmed?.discard()
+
   // Built in the background: workers use the bundle once it exists, so the first run is not delayed.
-  if ((mode === 'jsdom' || mode === 'happy-dom')) void import('../dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
+  if (mode === 'jsdom' || (mode === 'happy-dom' && isolate !== 'vm'))
+    void import('../dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
 
   const workers = positiveInt(
     values.maxWorkers ?? test.maxWorkers,

@@ -26,7 +26,7 @@ let state: SnapshotState | undefined
 const serializers: Plugin[] = []
 
 function missing(error: unknown) {
-  return error instanceof Error && 'code' in error && error.code === 'ENOENT'
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
 function legacySnapshots(source: string, path: string): Map<string, string> {

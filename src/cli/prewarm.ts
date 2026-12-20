@@ -19,11 +19,12 @@ export interface PrewarmedWorker {
 }
 
 /** Starts a test worker thread whose options arrive later in an init message. */
-export function spawnWorker(prewarm?: WorkerPrewarm): Worker {
+export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
   const cache = getCompileCacheDir()
 
   return new ThreadWorker(new URL('../worker.js', import.meta.url), {
     workerData: prewarm,
+    execArgv: vm ? [...process.execArgv, '--experimental-vm-modules', '--experimental-import-meta-resolve'] : undefined,
     env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,
   })
 }
@@ -59,6 +60,9 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
       catch { continue }
 
       environment ??= /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
+
+      if (/\bisolate\s*:\s*['"]vm['"]/.test(text)) return undefined
+
       break
     }
   }

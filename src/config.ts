@@ -12,7 +12,7 @@ export interface TestConfig {
   restoreMocks?: boolean
   clearMocks?: boolean
   vitestAlias?: boolean
-  isolate?: boolean
+  isolate?: boolean | 'vm'
   maxWorkers?: number
   testTimeout?: number
   hookTimeout?: number

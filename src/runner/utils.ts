@@ -1,4 +1,4 @@
-import { format } from 'node:util'
+import { format, types } from 'node:util'
 
 const realSetTimeout = globalThis.setTimeout
 const realClearTimeout = globalThis.clearTimeout
@@ -28,5 +28,5 @@ export async function within<T>(
 
 /** Converts thrown values into stable, readable test output. */
 export function errorText(error: unknown): string {
-  return error instanceof Error ? (error.stack ?? error.message) : format('%o', error)
+  return types.isNativeError(error) ? (error.stack ?? error.message) : format('%o', error)
 }

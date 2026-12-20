@@ -8,6 +8,7 @@ import { automock } from './vi.js'
 
 const factoryKey = 'custom-test-runner.require-mock'
 const factorySymbol = Symbol.for(factoryKey)
+export const virtualModules = Symbol.for('custom-test-runner.require-modules')
 const runtime = createRequire(import.meta.url)
 
 function asUrl(id: string) {
@@ -102,6 +103,10 @@ export function createCommonJsMocks(
     if (hook) return
 
     Object.defineProperty(globalThis, factorySymbol, { configurable: true, value: evaluate })
+    Object.defineProperty(globalThis, virtualModules, {
+      configurable: true,
+      value: (url: string) => virtual.has(url) ? () => evaluate(url) : undefined,
+    })
     hook = registerHooks({
       resolve(specifier, context, nextResolve) {
         const result = nextResolve(specifier, context)
@@ -136,7 +141,7 @@ export function createCommonJsMocks(
         original = resolveOriginal(require, id)
       } catch (error) {
         // Vite can resolve inputs (such as aliases) that Node's require() cannot.
-        if (error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND') return
+        if (types.isNativeError(error) && 'code' in error && error.code === 'MODULE_NOT_FOUND') return
 
         throw error
       }
@@ -166,7 +171,10 @@ export function createCommonJsMocks(
 
       hook?.deregister()
 
-      if (hook) Reflect.deleteProperty(globalThis, factorySymbol)
+      if (hook) {
+        Reflect.deleteProperty(globalThis, factorySymbol)
+        Reflect.deleteProperty(globalThis, virtualModules)
+      }
     },
   }
 }

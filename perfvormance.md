@@ -1,6 +1,56 @@
 # Performance investigation
 
-Measured 2026-12-19 with Node v26.15.0 on Linux/x64. Upstream runs use two test workers and the existing compatibility configurations.
+## Vitest vs fresh workers vs VM isolation (2026-12-20, updated 22:11 local)
+
+**Six suites matched Vitest in VM isolation. Vite matched using the fresh-worker fallback.** VueUse unit showed the largest wall-time reduction versus fresh workers (59.3%), at a cost of 1,142 MiB more peak RSS. On clean Zod, VM isolation reduced median wall time by 10.6% but more than doubled peak RSS. Keep fresh workers as the default where memory is limited.
+
+### Median wall time and peak memory
+
+Each cell is **wall seconds / peak RSS in MiB**, with the two medians calculated independently. Counts are passed/failed/skipped/todo. All three samples per cell matched the listed counts.
+
+| Suite | Vitest | Custom: fresh workers | Custom: VM requested | Counts | Execution |
+| --- | ---: | ---: | ---: | --- | --- |
+| React Query | 8.99 / 253.1 | 8.36 / 1159.4 | 5.74 / 1659.4 | 449/0/0/0 | VM |
+| Vue reactivity | 2.31 / 394.2 | 1.72 / 487.7 | 1.68 / 605.0 | 487/0/4/0 | VM |
+| Zustand | 3.78 / 171.1 | 2.56 / 696.9 | 1.75 / 844.9 | 289/0/0/0 | VM |
+| Zod | 21.66 / 394.9 | 12.25 / 1083.5 | 10.95 / 2451.1 | 2898/0/0/0 | VM |
+| Vite | 2.14 / 263.6 | 2.99 / 606.5 | 2.73 / 610.7 | 161/0/0/0 | Fresh fallback |
+| VueUse server | 0.78 / 177.0 | 0.76 / 251.2 | 0.84 / 257.0 | 2/0/0/0 | VM |
+| VueUse unit | 34.27 / 261.0 | 26.12 / 994.6 | 10.63 / 2136.6 | 964/0/1/1 | VM |
+
+### VM rerun and limitations
+
+After the compatibility fixes, all 12 reruns of the four previously failing suites exited 0. The [Vite config](./benchmarks/vite.compat.mts) explicitly externalizes a file URL, so the runner selects fresh workers before collection. Its 2.73 s result is **not** a VM speedup.
+
+The following counts are from the **original failed runs**, excluded from the medians:
+
+| Suite | VM counts in run order | First reported failure |
+| --- | --- | --- |
+| Vue reactivity | 445/4/0/0; 445/4/0/0; 375/4/4/0 | `collections/WeakSet.spec.ts` (file) |
+| Zod | 2797/12/0/0; 2730/13/0/0; 2749/13/0/0 | `codec-examples.test.ts` > `utf8ToBytes codec` |
+| Vite | 7/6/0/0 in every run | `bundledDevRunner.spec.ts` (file) |
+| VueUse unit | 961/3/1/1; 962/2/1/1; 962/2/1/1 | `onLongPress` > `should trigger onMouseUp when pointer is released` |
+
+### Method and individual wall times
+
+Three serial rounds per batch, four workers maximum, Node v26.15.0 on Linux/x64. A temporary adaptation of [the upstream harness](./benchmarks/upstream.mts) wrapped the same custom configs with `test.isolate: true` or `'vm'`. Vitest kept its upstream configuration, including `isolate: false` for Vite. The normal two-runner benchmark does not reproduce this ordering or override.
+
+- Original batch (21:48–21:57): each round ran all seven suites with Vitest, then fresh workers, then VM isolation.
+- Follow-up (22:07–22:11): each round ran clean Zod with Vitest and fresh workers, then requested VM isolation for Vue reactivity, Zod, Vite and VueUse unit, in that order. These 18 measurements replaced the corresponding original samples. Other cells retain the original measurements, so small differences across batches may reflect system load.
+
+Each invocation used a fresh Node compile cache; OS caches were not cleared. Fixed order may favor later runs. GNU time reports the largest process's peak RSS, not the sum across child processes; worker threads share one process. Compare memory across different worker models with caution.
+
+| Suite (revision, Vitest version) | Vitest (s) | Fresh workers (s) | VM requested (s) |
+| --- | --- | --- | --- |
+| React Query (`40991b1`, 5.0.5) | 8.21, 10.70, 8.99 | 8.36, 10.98, 7.55 | 6.02, 5.74, 5.09 |
+| Vue reactivity (`c4718f1`, 4.1.12) | 2.31, 5.28, 2.07 | 1.72, 1.75, 1.62 | 1.68, 1.60, 1.71 |
+| Zustand (`e76346b`, 5.1.0) | 4.12, 3.78, 3.20 | 6.94, 2.56, 2.36 | 1.87, 1.75, 1.65 |
+| Zod (`e330964`, 4.1.5) | 21.99, 21.66, 18.01 | 12.25, 12.23, 15.01 | 14.39, 10.89, 10.95 |
+| Vite (`e89f649`, 5.1.2) | 2.26, 2.14, 1.89 | 2.99, 2.65, 5.58 | 2.76, 2.53, 2.73 (fresh fallback) |
+| VueUse server (`51bd204`, 5.1.0) | 1.02, 0.78, 0.77 | 0.92, 0.74, 0.76 | 0.90, 0.84, 0.77 |
+| VueUse unit (`51bd204`, 5.1.0) | 34.27, 35.24, 33.46 | 28.87, 26.12, 21.74 | 10.63, 12.92, 10.30 |
+
+**Zod caveat:** All nine replacement measurements used clean `e330964`, unlike the original modified checkout. All full-suite runs passed, but the V8 fast-properties assertion still failed when running `error.test.ts` alone in VM mode.
 
 ## Benchmark suite rerun (2026-12-20)
 

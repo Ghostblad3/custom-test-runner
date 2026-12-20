@@ -1,21 +1,16 @@
 import type { FetchResult } from 'vite/module-runner'
 import type { ParentMessage, WorkerCommand, WorkerCompletion, WorkerOptions, WorkerPrewarm } from './protocol.js'
-import type { TestResult } from './runner.js'
-import { flushCompileCache, registerHooks } from 'node:module'
+import type { createRuntime } from './file-runtime.js'
+import { flushCompileCache } from 'node:module'
 import { parentPort, workerData } from 'node:worker_threads'
-import { preloadEnvironment, setupEnvironment } from './environment.js'
-import * as api from './index.js'
-import { createModuleLoader } from './modules.js'
-import { errorText, runCollected, withCollection, within } from './runner.js'
-import { configureSnapshots, saveSnapshots } from './snapshots.js'
+import { preloadEnvironment } from './environment.js'
+import { errorText } from './runner.js'
 
 if (!parentPort) throw new Error('Test worker requires a parent port')
 
 const port = parentPort
-let options!: WorkerOptions
 let initialize: (value: WorkerOptions) => void
 const initialized = new Promise<WorkerOptions>((resolve) => { initialize = resolve })
-// Start loading the DOM library while the parent is still starting Vite.
 const prewarm: WorkerPrewarm | undefined = workerData
 
 if (prewarm) preloadEnvironment(prewarm.root, prewarm.environment)
@@ -53,147 +48,47 @@ port.on('message', (message: ParentMessage) => {
   else waiter.resolve(message.value)
 })
 
-const realImmediate = globalThis.setImmediate
+const request: Parameters<typeof createRuntime>[1] = (message) =>
+  new Promise((resolve, reject) => {
+    const id = sequence++
 
-async function runFile(file: string, runner: ReturnType<typeof createModuleLoader>): Promise<TestResult[]> {
-  const unhandled: unknown[] = []
-  const capture = (event: 'unhandledRejection' | 'uncaughtException') => (error: unknown) => {
-    if (process.listenerCount(event) === 1) unhandled.push(error)
-  }
-  const rejection = capture('unhandledRejection')
-  const exception = capture('uncaughtException')
-
-  process.on('unhandledRejection', rejection)
-  process.on('uncaughtException', exception)
-
-  try {
-    await configureSnapshots(file, options.update, options.vitestAlias)
-    const results = await withCollection(async () => {
-      for (let i = 0, n = options.setup.length; i < n; i++) {
-        const path = options.setup[i]
-
-        await within(() => runner.importEntry(path, !options.isolate), options.hookTimeout, `Setup file ${path}`)
-      }
-
-      await within(
-        () => runner.importEntry(file, !options.isolate),
-        options.hookTimeout,
-        `Collection of ${file}`,
-      )
-
-      return runCollected(options)
-    })
-
-    api.vi.useRealTimers()
-    await new Promise<void>((resolve) => realImmediate(resolve))
-
-    for (let i = 0, n = unhandled.length; i < n; i++)
-      results.push({ name: 'unhandled error', status: 'failed', errors: [errorText(unhandled[i])] })
-
-    if (options.update && results.every((test) => test.status !== 'failed')) await saveSnapshots()
-
-    return results
-  } finally {
-    process.off('unhandledRejection', rejection)
-    process.off('uncaughtException', exception)
-    api.vi.useRealTimers()
-  }
-}
+    replies.set(id, { resolve, reject })
+    port.postMessage({ ...message, sequence: id })
+  })
 
 async function serve(): Promise<WorkerCompletion> {
   let command = nextCommand()
-
-  options = await initialized
-  const teardown = await setupEnvironment(options)
-  let runner: ReturnType<typeof createModuleLoader> | undefined
-  let alias: ReturnType<typeof registerHooks> | undefined
+  const options = await initialized
+  const vm = options.isolate === 'vm' ? await import('./vm.js') : undefined
+  const runtime = vm ? undefined : await (await import('./file-runtime.js')).createRuntime(options, request)
 
   try {
-    const modules = createModuleLoader(
-      options.root,
-      (message) =>
-        new Promise((resolve, reject) => {
-          const id = sequence++
-
-          replies.set(id, { resolve, reject })
-          port.postMessage({ ...message, sequence: id })
-        }),
-    )
-
-    runner = modules
-
-    if (options.vitestAlias) {
-      alias = registerHooks({
-        resolve(specifier, context, nextResolve) {
-          // Dependencies externalized by Vite are loaded directly by Node.
-          if (specifier === 'vitest') {
-            return {
-              url: new URL('./index.js', import.meta.url).href,
-              format: 'module',
-              shortCircuit: true,
-            }
-          }
-
-          return nextResolve(specifier, context)
-        },
-      })
-    }
-    if (options.globals) {
-      for (const name of [
-        'test',
-        'it',
-        'describe',
-        'suite',
-        'beforeAll',
-        'beforeEach',
-        'afterAll',
-        'afterEach',
-        'onTestFinished',
-        'expect',
-        'assert',
-        'vi',
-        'vitest',
-      ] as const) {
-        Object.defineProperty(globalThis, name, {
-          value: api[name],
-          writable: true,
-          configurable: true,
-        })
-      }
-    }
-
     while (true) {
-      const request = await command
+      const task = await command
 
-      if (request.kind === 'close') return { kind: 'closed' }
+      if (task.kind === 'close') return { kind: 'closed' }
 
-      let results: TestResult[]
-      let reusable = !options.isolate
+      let completion: WorkerCompletion
 
       try {
-        results = await runFile(request.file, modules)
+        const results = runtime
+          ? await runtime.run(task.file)
+          : await vm!.runIsolated(task.file, options, request)
+
+        const reusable = options.isolate === false || (vm !== undefined && !results.some(test => test.status === 'failed'))
+
+        completion = { kind: 'result', results, reusable }
       } catch (error) {
-        results = [{ name: 'file', status: 'failed', errors: [errorText(error)] }]
-        reusable = false
+        return { kind: 'result', results: [{ name: 'file', status: 'failed', errors: [errorText(error)] }], reusable: false }
       }
 
-      const completion: WorkerCompletion = { kind: 'result', results, reusable }
-
-      if (!reusable) return completion
+      if (!completion.reusable) return completion
 
       command = nextCommand()
       port.postMessage(completion)
     }
   } finally {
-    try {
-      teardown()
-    } finally {
-      try {
-        await runner?.close()
-      } finally {
-        alias?.deregister()
-      }
-    }
+    await runtime?.close()
   }
 }
 

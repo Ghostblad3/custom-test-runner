@@ -85,7 +85,7 @@ export function preloadEnvironment(root: string, environment: Environment): void
   importEnvironment(root, environment).catch(() => {})
 }
 
-export async function setupEnvironment(options: WorkerOptions) {
+export async function setupEnvironment(options: WorkerOptions, target: typeof globalThis = globalThis) {
   const { environment, environmentOptions, root } = options
 
   if (environment === 'node') return () => {}
@@ -101,23 +101,33 @@ export async function setupEnvironment(options: WorkerOptions) {
 
   const config = { url: 'http://localhost:3000/', ...environmentOptions?.[environment] }
   const window: DOMWindow = environment === 'jsdom'
-    ? new dom.JSDOM('', { pretendToBeVisual: true, ...config }).window
+    ? new dom.JSDOM('', {
+        pretendToBeVisual: true,
+        // Otherwise window.Object and other intrinsics refer to the persistent host realm.
+        ...(options.isolate === 'vm' ? { runScripts: 'outside-only' } : {}),
+        ...config,
+      }).window
     : new dom.Window(config)
   const nativeFetch = options.vitestAlias && environment === 'jsdom'
   const restoreEvents = nativeFetch ? bridgeEventSignals(window) : undefined
+  const hostNow = Date.now
+  const bridgeClock = environment === 'jsdom' && target !== globalThis
   const previous = new Map<string, PropertyDescriptor | undefined>()
 
   function define(key: string, value: PropertyDescriptor) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key)
+    const descriptor = Object.getOwnPropertyDescriptor(target, key)
 
     if (descriptor && !descriptor.configurable) return
 
     previous.set(key, descriptor)
-    Object.defineProperty(globalThis, key, { configurable: true, ...value })
+    Object.defineProperty(target, key, { configurable: true, ...value })
   }
 
   try {
-    const testWindow = options.vitestAlias ? globalThis : window
+    // jsdom creates event timestamps in the worker realm, outside the file's fake clock.
+    if (bridgeClock) Date.now = () => target.Date.now()
+
+    const testWindow = options.vitestAlias ? target : window
     const windowKeys = ['window', 'self', 'top', 'parent']
 
     for (let i = 0; i < 4; i++) define(windowKeys[i], { value: testWindow, writable: true })
@@ -129,8 +139,8 @@ export async function setupEnvironment(options: WorkerOptions) {
     }
 
     for (const key of keys) {
-      if (nativeFetch && nativeFetchGlobals.has(key) && key in globalThis) continue
-      if (skip.has(key) || (key in globalThis && !preferWindow.has(key))) continue
+      if (nativeFetch && nativeFetchGlobals.has(key) && key in target) continue
+      if (skip.has(key) || (key in target && !preferWindow.has(key))) continue
 
       define(key, {
         get: () => {
@@ -153,11 +163,13 @@ export async function setupEnvironment(options: WorkerOptions) {
   function teardown() {
     try { window.close() }
     finally {
+      if (bridgeClock) Date.now = hostNow
+
       restoreEvents?.()
 
       for (const [key, descriptor] of previous) {
-        if (descriptor) Object.defineProperty(globalThis, key, descriptor)
-        else Reflect.deleteProperty(globalThis, key)
+        if (descriptor) Object.defineProperty(target, key, descriptor)
+        else Reflect.deleteProperty(target, key)
       }
     }
   }
