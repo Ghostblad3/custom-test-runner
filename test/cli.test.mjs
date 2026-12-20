@@ -649,6 +649,29 @@ test('hoists factory mocks above static imports without leaking across files', a
   assert.ok(updated.includes(String.raw`expect(value).toMatchInlineSnapshot("\"mock\"")`))
 })
 
+test('resetModules preserves source maps for existing imports and reevaluates dependencies', async (t) => {
+  const { run } = await fixture(t, {
+    'state.ts': `export const state = {}
+      export function trace(): string | undefined {
+        return new Error().stack
+      }`,
+    'entry.ts': `export { state, trace } from './state'`,
+    'reset.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      import { state, trace } from './entry'
+      test('reset', async () => {
+        vi.resetModules()
+        expect(trace()).toContain('state.ts:3:')
+        const fresh = await import('./entry')
+        expect(fresh.state).not.toBe(state)
+        expect((await import('./entry')).state).toBe(fresh.state)
+      })
+    `,
+  })
+  const { stdout } = await run()
+  assert.match(stdout, /1 passed, 0 failed/)
+})
+
 test('rewrites mock hoists from new Vite source when the module ID is unchanged', async () => {
   const { createHoistTransform } = await import('../dist/modules/hoists.js')
   const rewrite = createHoistTransform()

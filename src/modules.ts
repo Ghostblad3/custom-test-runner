@@ -209,7 +209,14 @@ export function createModuleLoader(
       return evaluate(entry, () => original<Module>(id, importer)) as Promise<T>
     },
     reset() {
-      runner.clearCache()
+      // Reset evaluation state without discarding Vite's transforms and source maps.
+      for (const module of runner.evaluatedModules.idToModuleMap.values()) {
+        module.promise = undefined
+        module.exports = undefined
+        module.evaluated = false
+        module.imports.clear()
+        module.importers.clear()
+      }
     },
   })
 
