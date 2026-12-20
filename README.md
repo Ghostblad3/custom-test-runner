@@ -29,6 +29,8 @@ Run `pnpm exec custom-test-runner`. Pass a path substring to select files, `-t` 
 
 By default (`test.isolate: true`), every test file runs in a fresh worker, even with `--maxWorkers 1`. Set `test.isolate: false` to reuse a worker for successive files with the same environment. Files in a reused worker share globals, the DOM, and cached dependencies. Setup files still run once per test file, and hooks and test registrations are local to the file. With multiple workers, don't rely on any two files sharing state or on a particular scheduling order.
 
+Workers are created on demand within the `--maxWorkers` limit, without per-worker spares. Benchmark worker counts on your own suite: more workers can increase startup contention and memory use rather than improve runtime. Keep isolation enabled unless your suite supports shared state.
+
 Install `jsdom` or `happy-dom` separately when using that environment. Node is the default. Override the environment for a file with `// @custom-test-runner-environment happy-dom`; existing `@vitest-environment` annotations also work. The runner reads `custom-test-runner.config.*` first and otherwise uses `vite.config.*`. Keep your Vite plugins, aliases, and other shared settings in the config the runner loads. A separate runner config does not automatically merge with the app config.
 
 The jsdom and happy-dom environments load the DOM library from a single-file bundle cached in the OS temp directory, which cuts per-worker startup (about 12% less CPU on a 130-file jsdom suite; happy-dom's import drops from about 125 ms to about 35 ms per worker). The first run builds the bundle in the background and may be slightly slower; later runs use it. If the bundle can't be built or loaded the runner falls back to the normal import.
@@ -88,6 +90,7 @@ This is not a drop-in replacement for the full Vitest runner. It does not provid
 - `pnpm test` builds and exercises the CLI with temporary TypeScript and React projects.
 - `pnpm typecheck` checks the runner and its public declarations.
 - `BASELINE_VITEST=/path/to/separate/vitest/vitest.mjs pnpm benchmark` compares median process runtime on one TypeScript file, 100 Node test files, and 20 React test files under each DOM. It alternates runs, uses the same worker limit and DOM dependencies, and fails if any median exceeds the baseline.
+- After building, `node benchmarks/scaling.mjs --files 1,32 --workers 1,2,4,8 --samples 3` measures worker scaling with and without isolation. Add `--environment jsdom` or `--environment happy-dom` for a DOM workload and `--output /tmp/scaling.json` to retain individual samples. Requires Linux GNU `time`; validates exact test counts and reports wall time, CPU, and peak process RSS. These intentionally tiny tests expose runner overhead, not application-suite throughput. See the [scaling investigation](./perfvormance.md#worker-scaling-investigation-2026-12-20).
 
 The CLI enables Node's compile cache to avoid recompiling dependencies in every isolated worker. Workers flush the cache once when they finish, not between files when reusing a worker. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
 

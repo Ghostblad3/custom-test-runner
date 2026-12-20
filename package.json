@@ -19,6 +19,7 @@
     "bench:micro:cli": "node test/micro-cli.mjs",
     "bench:micro:loops": "node test/micro-loops.mjs",
     "bench:micro:core": "node test/micro-core.mjs",
+    "bench:define": "node benchmarks/define.mjs",
     "bench:resolve": "node benchmarks/resolve.mjs",
     "benchmark": "pnpm build && node test/benchmark.mjs",
     "benchmark:upstream": "pnpm build && node benchmarks/upstream.mts"

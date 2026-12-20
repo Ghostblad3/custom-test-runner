@@ -2,6 +2,132 @@
 
 Measured 2026-12-19 with Node v26.15.0 on Linux/x64. Upstream runs use two test workers and the existing compatibility configurations.
 
+## Fresh benchmark rerun (2026-12-20)
+
+The full upstream matrix was rerun with three samples per runner and four workers. All runs matched test counts; the custom runner was faster on Zustand, Zod, and VueUse unit.
+
+| Suite | Vitest wall median (s) | Custom wall median (s) | Vitest / custom wall | Vitest RSS (MiB) | Custom RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| React Query | 7.75 | 7.76 | 1.00x | 253.1 | 1190.1 |
+| Vue reactivity | 1.75 | 1.92 | 0.91x | 502.0 | 514.9 |
+| Zustand | 3.10 | 2.63 | 1.18x | 175.8 | 767.3 |
+| Zod | 20.27 | 13.78 | 1.47x | 470.3 | 1143.4 |
+| Vite | 1.74 | 2.29 | 0.76x | 261.3 | 607.5 |
+| VueUse server | 0.61 | 0.76 | 0.80x | 184.6 | 257.5 |
+| VueUse unit | 27.22 | 24.38 | 1.12x | 263.6 | 1062.5 |
+
+The full individual samples and parity counts are in [BENCHMARKS.md](./BENCHMARKS.md).
+
+A fresh three-sample JS DOM scaling run of 32 tiny files measured median wall time and peak RSS:
+
+| Workers | Isolated wall (s) | Isolated RSS (MiB) | Reused-worker wall (s) | Reused-worker RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: |
+| 4 | 3.69 | 584 | 0.80 | 617 |
+| 8 | 3.02 | 1011 | 1.09 | 983 |
+
+The isolated runs paid substantially more startup and memory cost. Reusing workers is faster in this synthetic workload but changes the isolation contract and is not enabled by default.
+
+A fresh microbenchmark of 52,800 global property definitions across 51 measured samples found the optimized implementation at 23.781 ms median, versus 27.875 ms for the original implementation (14.7% less time).
+
+## Worker scaling investigation (2026-12-20)
+
+**Conclusion:** increasing worker count does not remove per-file startup costs, and the spare-worker experiment measured below made high-concurrency runs substantially worse. The spare-worker pipeline has now been removed; isolation defaults are unchanged. The original measurements below predate removal: "current/spare" refers to the experimental build, not the updated scheduler.
+
+The checkout was based on `2517bc6`, with existing local changes to `src/cli/execution.ts`, `src/environment.ts`, `package.json`, and `benchmarks/define.mjs`. In particular, the local execution change creates one spare worker per active pool slot. All current-build measurements below include that change. The comparison build copied the current compiled runner and replaced **only** execution scheduling with the compiled version from `HEAD`; the environment change remained identical.
+
+### Controlled overhead workload
+
+The new [scaling benchmark](./benchmarks/scaling.mjs) generates trivial TypeScript tests, runs each configuration three times in fresh processes, alternates scenario order, and requires exactly the expected passed/failed/skipped/todo counts. Each invocation gets a fresh Node compile-cache directory. A preliminary run warms the shared DOM bundle; OS caches are not cleared. Runs never overlap. Hardware exposes 16 logical CPUs under a hypervisor; it is a shared environment, not an exclusive benchmark host.
+
+For 32 files, each containing one tiny passing test:
+
+| Environment | Workers | Isolated wall (s) | Isolated CPU (s) | Isolated RSS (MiB) | Reused-worker wall (s) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Node | 1 | 1.47 | 3.30 | 181 | 0.39 |
+| Node | 2 | 0.98 | 3.92 | 227 | 0.37 |
+| Node | 4 | 0.91 | 5.69 | 301 | 0.38 |
+| Node | 8 | 1.17 | 7.69 | 445 | 0.50 |
+| jsdom | 1 | 5.23 | 13.61 | 348 | 0.58 |
+| jsdom | 2 | 3.60 | 17.59 | 557 | 0.59 |
+| jsdom | 4 | 3.38 | 26.59 | 1014 | 0.69 |
+| jsdom | 8 | 4.43 | 36.01 | 1873 | 1.01 |
+
+Values are medians; CPU is user + system time across the process and its threads, not wall time. RSS includes the parent and worker threads, not separate per-worker measurements. One jsdom/4-worker isolated sample took 6.21 s (other samples 3.17 and 3.38 s), illustrating host noise.
+
+Going from four to eight workers made these workloads about 30% slower, while increasing CPU work and memory. With only one Node test file, wall time stayed around 0.28-0.30 s regardless of the worker limit: there is a fixed startup floor and no additional file-level parallelism.
+
+A separate three-sample batch without spare workers reduced the 8-worker Node workload from 1.17 to 0.88 s, and jsdom from 4.43 to 2.93 s. jsdom peak RSS fell from 1873 to 1064 MiB. Those synthetic before/after batches were not interleaved; the real-suite comparisons below were.
+
+### Real-suite confirmation
+
+Three samples per configuration, alternating scenario order between samples. The existing React Query and Vue reactivity compatibility configs were wrapped only to select isolation. Fresh compile caches, matching workload roots and dependencies, no profiling or preload instrumentation in timed runs. No new Vitest measurements were taken.
+
+| Suite | Workers | Current/spare wall (s) | No-spare wall (s) | Current CPU (s) | No-spare CPU (s) | Current RSS (MiB) | No-spare RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| React Query | 4 | 6.83 | 7.05 | 45.39 | 36.17 | 1747 | 1250 |
+| React Query | 8 | 12.17 | 6.87 | 77.87 | 54.58 | 2969 | 1978 |
+| Vue reactivity | 4 | 1.65 | 1.72 | 6.77 | 5.74 | 609 | 526 |
+| Vue reactivity | 8 | 2.00 | 1.63 | 9.87 | 7.46 | 754 | 604 |
+
+All isolated runs passed with identical counts: React Query 449/0/0/0; Vue reactivity 487/0/4/0. At eight workers, removing the spare pipeline cut median React Query wall time by 44% and peak RSS by 33%. Current React Query samples ranged from 9.35 to 12.52 s; the no-spare samples ranged from 6.47 to 7.08 s. At four workers, the small wall-time differences do not establish a useful benefit from prefetching, while CPU and memory costs still increase.
+
+A separate instrumented React Query run counted the workers:
+
+| Scheduling | Peak live workers | Workers created for 24 files | Workers never given a file |
+| --- | ---: | ---: | ---: |
+| Current/spare, maxWorkers=8 | 16 | 31 | 7 |
+| No-spare, maxWorkers=8 | 8 | 24 | 0 |
+
+Both probe runs passed all 449 tests and handled exactly 3,807 module-fetch messages. The parent event loop was active for about 28% and 24% of elapsed event-loop time respectively. This is not a CPU profile, but it does not support a continuously saturated parent event loop as the main explanation for this regression.
+
+### Why it happens
+
+1. The experimental [execution scheduler](./src/cli/execution.ts) bounded active file slots, not all live workers. Each slot started a spare immediately after starting its current file. Spares initialized the runner and DOM while active workers needed CPU. Because spares did not reserve a next file, other slots could consume the remaining queue and leave expensive, unused workers to close. The updated scheduler creates a worker only for a claimed file and awaits closure before replacing it.
+2. [Worker execution](./src/worker.ts) sets `reusable = !options.isolate`. Default isolation therefore pays for a new V8 isolate, runner imports, module loading, and environment setup per file. The compile cache and DOM bundle reduce parts of this work, but do not reuse evaluated modules or DOM instances across isolates.
+3. Parallelism is across files; [test execution](./src/runner/execution.ts) awaits tests within each file sequentially. More workers cannot accelerate one long file. [Discovery](./src/cli/files.ts) sorts paths alphabetically, so a long file scheduled late can also create a tail. Scheduling changes were not measured in this investigation.
+4. More parallel startup increases total CPU cost, not just memory. Even without spares, React Query's four-to-eight-worker comparison barely improved wall time (7.05 to 6.87 s), while CPU rose from 36.17 to 54.58 s. Removing the regression does not make scaling linear.
+
+### Can worker reuse provide a large speedup?
+
+The synthetic jsdom workload at four workers fell from 3.38 to 0.69 s with `isolate: false`, showing that avoiding per-file initialization has much more potential than optimizing assertion loops. This is a deliberately overhead-heavy case, not a promised application speedup.
+
+**Do not switch the default to `isolate: false`.** React Query's four-worker non-isolated runs took 3.22-3.40 s, but two of three failed with 448 passed / 1 failed. The failure was `useInfiniteQuery > should only refetch the first page when initialData is provided`, reporting a React root created inside a React act environment. No speedup is claimed for this failing configuration. At eight workers, all three non-isolated runs passed (median 4.53 s), but that does not establish safety across worker counts or scheduling orders.
+
+Vue reactivity passed all three non-isolated samples at each worker count (median 1.28 s at four, 1.45 s at eight), but the contract still changes: globals, DOM, and cached dependencies are shared. Resetting test registrations alone is not equivalent to fresh-worker isolation.
+
+### Recommended next steps
+
+1. **Done:** remove the unbounded spare-worker pipeline. Retain the single startup-prewarmed DOM worker, which is consumed by the bounded pool, and preserve per-file isolation. Regression tests instrument actual worker creation, file dispatch, and exit to check peak live workers, exactly one worker per isolated file, no unused workers, and complete shutdown. The tests cover Node at one and four workers, jsdom at eight, and a single jsdom file with an eight-worker limit.
+2. Select worker count from representative workloads, not logical CPU count alone. Four workers was a better measured choice than eight for the experimental DOM-heavy build; removing spares does not establish a universal best worker count.
+3. For larger gains under default isolation, reduce per-file runtime/dependency initialization, or prototype reusable execution contexts with an explicit isolation contract. A new context must correctly reset globals, native and transformed module state, mocks, timers, environment state, and setup hooks; an `isolate: false` toggle is not that implementation.
+4. Keep microbenchmark and real-suite results separate. Require passing counts at multiple worker counts before accepting any apparent speedup.
+
+Reproduce the overhead matrix after `pnpm build`:
+
+```sh
+node benchmarks/scaling.mjs --files 1,32 --workers 1,2,4,8 --samples 3 --output /tmp/scaling-node.json
+node benchmarks/scaling.mjs --files 32 --workers 1,2,4,8 --samples 3 --environment jsdom --output /tmp/scaling-jsdom.json
+```
+
+`--cli /path/to/package/dist/cli.js` selects another built runner package with the same layout and exports. The fixture uses that package's API as well as its CLI, avoiding accidental mixing of two runner instances.
+
+### Verification after removing spare workers
+
+The build and focused CLI tests pass, including worker limits, default isolation, opt-in reuse, environment switching, and React rendering in both DOM environments. Before removal, the new worker probe failed with peaks of 2, 8, and 16 live workers for limits of 1, 4, and 8. After removal, every probe stays within its limit, creates exactly one worker per isolated file, dispatches each file once, and exits with no live workers. The single-file DOM probe also passes with an eight-worker limit.
+
+Fresh measurements on the updated build, with three samples per configuration and fresh compile caches:
+
+| Workload | Workers | Isolated wall median (range), s | CPU median, s | RSS median, MiB |
+| --- | ---: | ---: | ---: | ---: |
+| 32 tiny jsdom files | 4 | 3.41 (3.39-3.48) | 16.95 | 577 |
+| 32 tiny jsdom files | 8 | 2.92 (2.70-3.07) | 23.06 | 988 |
+| React Query | 4 | 10.86 (8.35-11.31) | 42.67 | 1208 |
+| React Query | 8 | 7.44 (7.36-7.54) | 58.63 | 1925 |
+
+The synthetic run used the scaling benchmark with `--files 32 --workers 4,8 --samples 3 --environment jsdom`. React Query used the existing TanStack compatibility config, default isolation, and worker order 4, 8, 8, 4, 4, 8. Every run passed its exact expected counts: 32/0/0/0 and 449/0/0/0 respectively. Workload invocations did not overlap.
+
+Eight workers were faster in this batch but consumed more CPU and memory. These are post-change checks, not a new paired before/after experiment; do not infer a fresh percentage improvement from the earlier spare-worker measurements. The shared host and the spread in four-worker React Query timings reinforce the need to benchmark representative workloads rather than change the default worker count. No isolation or worker-count default was changed, and further per-file initialization optimizations remain future work.
+
 ## Bulk inline snapshot updates
 
 The updater used to visit the whole AST for each pending edit, repeatedly split source prefixes to find line and column offsets, and splice a new copy of the source for each replacement. It now indexes source lines once, visits the AST once, and assembles the updated file from the original source spans. It still picks the nearest call of the matching kind on the reported line. Conflicting or overlapping edits fail before writing the source file.

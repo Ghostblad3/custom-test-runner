@@ -248,6 +248,71 @@ test('supports Vitest spy aliases, inline snapshot formatting, and node export c
   assert.match(stdout, /1 passed, 0 failed/)
 })
 
+test('bounds live isolated workers and gives every worker exactly one file', async (t) => {
+  const { cwd, runWithEnv } = await fixture(t, {
+    'track-workers.mjs': `
+      import threads from 'node:worker_threads'
+      import { syncBuiltinESMExports } from 'node:module'
+      import { writeFileSync } from 'node:fs'
+      if (threads.isMainThread) {
+        let live = 0
+        let peak = 0
+        const runs = []
+        threads.Worker = class extends threads.Worker {
+          constructor(filename, options) {
+            super(filename, options)
+            if (filename.href !== ${JSON.stringify(new URL('../dist/worker.js', import.meta.url).href)}) return
+            const files = []
+            runs.push(files)
+            peak = Math.max(peak, ++live)
+            this.once('exit', () => --live)
+            const postMessage = this.postMessage
+            this.postMessage = function(message, ...args) {
+              if (message.kind === 'run') files.push(message.file)
+              return postMessage.call(this, message, ...args)
+            }
+          }
+        }
+        syncBuiltinESMExports()
+        process.on('exit', () => writeFileSync('workers.json', JSON.stringify({ live, peak, runs })))
+      }
+    `,
+    ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [
+      `sample-${index}.test.ts`, `
+        import { expect, test } from 'custom-test-runner'
+        test('fresh global', async () => {
+          expect(globalThis.visited).toBeUndefined()
+          globalThis.visited = true
+          await new Promise(resolve => setTimeout(resolve, 10))
+        })
+      `,
+    ])),
+  })
+  for (const [environment, workers, single] of [
+    ['node', 1, false],
+    ['node', 4, false],
+    ['jsdom', 8, false],
+    ['jsdom', 8, true],
+  ]) {
+    await t.test(`${environment}, ${workers} workers, ${single ? 1 : 12} files`, async () => {
+      const count = single ? 1 : 12
+      const { stdout, stderr } = await runWithEnv(
+        { NODE_OPTIONS: `--import=${JSON.stringify(join(cwd, 'track-workers.mjs'))}` },
+        '--environment', environment, '--maxWorkers', String(workers),
+        ...(single ? ['sample-0.test.ts'] : []),
+      )
+      assert.equal(stderr, '')
+      assert.match(stdout, new RegExp(`${count} passed, 0 failed, 0 skipped, 0 todo`))
+      const { live, peak, runs } = JSON.parse(await readFile(join(cwd, 'workers.json'), 'utf8'))
+      assert.equal(live, 0)
+      assert.ok(peak > 0 && peak <= Math.min(workers, count), `peak live workers: ${peak}`)
+      assert.equal(runs.length, count)
+      assert.ok(runs.every(files => files.length === 1))
+      assert.equal(new Set(runs.flat()).size, count)
+    })
+  }
+})
+
 test('shares the environment and dependency cache only with test.isolate disabled', async (t) => {
   const { runWithEnv } = await fixture(t, {
     'shared.config.ts': `export default {
