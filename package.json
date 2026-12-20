@@ -19,6 +19,7 @@
     "bench:micro:cli": "node test/micro-cli.mjs",
     "bench:micro:loops": "node test/micro-loops.mjs",
     "bench:micro:core": "node test/micro-core.mjs",
+    "bench:resolve": "node benchmarks/resolve.mjs",
     "benchmark": "pnpm build && node test/benchmark.mjs",
     "benchmark:upstream": "pnpm build && node benchmarks/upstream.mts"
   },
@@ -53,6 +54,7 @@
     "@types/picomatch": "^4.0.2",
     "happy-dom": "^20.0.0",
     "jsdom": "^27.0.0",
+    "oxc-resolver": "^11.25.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "typescript": "^6.0.0"

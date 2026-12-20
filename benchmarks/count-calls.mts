@@ -111,12 +111,60 @@ for (const f of readdirSync(countsDir)) {
   for (const [k, v] of JSON.parse(readFileSync(join(countsDir, f), 'utf8')) as [string, number][]) totals.set(k, (totals.get(k) ?? 0) + v)
 }
 const rows = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+const functionLines = new Map<string, number>()
+
+function instrumentedNameOf(node: ts.Node, sf: ts.SourceFile): string {
+  const own = (node as { name?: ts.Node }).name
+  if (ts.isConstructorDeclaration(node)) {
+    const cls = node.parent as ts.ClassLikeDeclaration
+    return `${cls.name?.text ?? 'anonymous'}.constructor`
+  }
+  let name = own ? own.getText(sf) : undefined
+  if (!name) {
+    const p = node.parent
+    if (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) name = p.name.getText(sf)
+    else if (ts.isBinaryExpression(p)) name = p.left.getText(sf)
+    else name = `<anonymous@${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}>`
+  }
+  const owner = node.parent && ts.isClassLike(node.parent) ? node.parent.name?.text : undefined
+  return owner ? `${owner}.${name}` : name
+}
+
+function findFunctionLine(file: string, name: string): number | undefined {
+  const cacheKey = `${file}\0${name}`
+  if (functionLines.has(cacheKey)) return functionLines.get(cacheKey)
+
+  const source = readFileSync(resolve(root, file), 'utf8')
+  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.ES2023, true)
+  const visit = (node: ts.Node) => {
+    if (ts.isFunctionLike(node) && 'body' in node && node.body) {
+      if (instrumentedNameOf(node, sf) === name) {
+        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
+        functionLines.set(cacheKey, line)
+        return
+      }
+    }
+    ts.forEachChild(node, visit)
+  }
+  visit(sf)
+  return functionLines.get(cacheKey)
+}
+
+const reportFunction = (key: string) => {
+  const separator = key.lastIndexOf(':')
+  const file = key.slice(0, separator)
+  const name = key.slice(separator + 1).replace(/\|/g, '\\|')
+  const anonymousLine = /^<anonymous@(\d+)>$/.exec(name)?.[1]
+  const line = anonymousLine ? Number(anonymousLine) : findFunctionLine(file, name)
+  const anchor = line ? `#L${line}` : ''
+  return `[\`${name}\`](./${file.replace(/ /g, '%20')}${anchor})`
+}
 const lines = [
   '# Function call counts: vueuse-unit (1 run)', '',
   `Custom runner src instrumented via \`benchmarks/count-calls.mts\`; exit code ${run.status}, ${seconds}s wall, counts merged from ${processes} process(es).`, '',
   `${rows.length} distinct functions executed, ${rows.reduce((s, r) => s + r[1], 0)} total calls. Functions never called do not appear.`, '',
   '| # | Function | Calls |', '| ---: | --- | ---: |',
-  ...rows.map(([k, v], i) => `| ${i + 1} | \`${k.replace(/\|/g, '\\|')}\` | ${v} |`),
+  ...rows.map(([k, v], i) => `| ${i + 1} | ${reportFunction(k)} | ${v} |`),
   '', '## Runner output (tail)', '', '```', tail, '```', '',
 ]
 writeFileSync(report, lines.join('\n'))
