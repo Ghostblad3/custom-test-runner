@@ -1,147 +1,179 @@
 # Test runner performance proposals
 
-Start with unnecessary Vite transforms and uneven file scheduling. Both can
-reduce wall time without changing the default isolation contract. The largest
-longer-term opportunity is reducing work repeated for every isolated file.
+Updated 2026-12-21. Start by profiling repeated module compilation and VM
+memory retention. Keep fresh workers as the default: VM isolation already
+reduces startup costs on large DOM suites, but uses more memory and shares
+some worker-level state. See the [isolation options](./README.md) for details.
 
-The [worker startup profile](./perfvormance.md#isolated-worker-startup-profile-2026-12-20)
-recorded a median 347 ms to prepare a tiny jsdom worker, compared with 3 ms for
-execution and cleanup. React Query spent another 408 ms per worker on setup
-files. These phase timings overlap across workers; they are not projected
-wall-time savings. Impact ratings below are estimates, not measured gains.
+## Current baseline
 
-## High impact
+The [upstream benchmarks](./BENCHMARKS.md) used three samples per runner,
+four workers maximum and a fresh Node compile cache per invocation. Both
+custom modes matched Vitest's passed/failed/skipped/todo counts on all seven
+suites. The VM benchmark enabled `vmNative`; Vite now runs in per-file VMs
+with that option, so native interop is no longer a prerequisite for this work.
 
-### 1. Reuse workers while isolating each test file
+| Suite | Vitest (s) | Fresh workers (s) | VM (s) | Fresh workers RSS (MiB) | VM RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| VueUse unit | 25.87 | 19.13 | 12.09 | 993.5 | 2147.4 |
+| React Query | 6.88 | 6.55 | 4.66 | 1143.1 | 1665.4 |
+| Zustand | 2.56 | 1.92 | 1.42 | 700.1 | 866.6 |
+| Zod | 16.82 | 11.31 | 10.29 | 1092.9 | 2412.7 |
+| Vue reactivity | 1.64 | 1.36 | 1.40 | 490.4 | 597.9 |
+| Vite | 1.61 | 2.17 | 2.29 | 625.3 | 658.2 |
+| VueUse server | 0.59 | 0.69 | 0.73 | 246.1 | 266.8 |
 
-Prototype a persistent [worker](./src/worker.ts) with a fresh execution context
-and module registry per file. In a [32-file jsdom benchmark](./perfvormance.md),
-four isolated workers took 3.69 s versus 0.80 s with isolation disabled. That
-gap motivates the experiment, but does not predict the speed of isolated reuse.
+Values are medians. RSS measures the largest process, not the sum across
+child processes. VM mode saved 7.04 seconds on VueUse unit versus fresh
+workers, but more than doubled peak RSS. Both modes still trailed Vitest
+on Vite and VueUse server.
 
-Keep the prototype opt-in. Verify that globals, native and transformed modules,
-DOM state, mocks, timers, hooks and snapshots cannot leak between files. React
-Query previously failed intermittently with `isolate: false`, so disabling
-isolation is not a substitute.
+## Proposals by estimated impact
 
-### 2. Reduce DOM and setup dependency initialization
+These rankings are hypotheses, not measured gains. They prioritize wall time
+unless otherwise noted. Implementation order also accounts for regression risk.
 
-The [DOM bundle](./src/dom-bundle.ts) already exists, but loading it still took
-188-200 ms per worker in the startup profile. Measure compilation separately
-from evaluation. Test reusable compilation artifacts for stable dependencies
-and defer optional [environment](./src/environment.ts) features where possible.
-Keep a fresh window and run setup side effects for every isolated file. Do not
-alias the two different jsdom versions observed in React Query.
+### 1. Reuse compiled module artifacts across VM contexts
 
-### 3. Skip unnecessary Vite transformations
+**Very high potential | Medium risk | VM**
 
-Profile the remaining expensive SSR transforms. Extend the existing
-[native loading path](./src/cli/worker.ts) to explicitly eligible prebuilt
-dependencies, checking both package imports and file URLs. Keep Vite in charge
-when plugins, aliases, mocks, export conditions or source maps require it.
+Measure compilation separately from evaluation in the [VM loader](./src/vm.ts).
+For identical transformed modules, test a bounded per-worker cache of V8
+compilation data. Compare cache creation and lookup costs against recompilation
+and measure additional RSS. Fall back to compilation on cache rejection.
+Reuse code, not evaluated modules: keep a new registry and evaluation per file.
 
-An [earlier Vite experiment](./perfvormance.md#follow-up-native-loading-and-repeated-runner-work)
-reduced wall time from 3.13 s to 2.33 s. That improvement is already in the
-baseline; measure additional candidates independently.
+### 2. Reduce DOM and setup initialization
 
-### 4. Reduce worker-to-parent module requests
+**Very high potential | Medium risk | Both modes**
+
+The [startup profile](./perfvormance.md#isolated-worker-startup-profile-2026-12-20)
+measured 188-200 ms loading the DOM bundle per worker and another 408 ms
+running React Query setup. These phases overlap across workers; they are not
+projected wall-time savings. Profile the current [DOM bundle](./src/dom-bundle.ts)
+and setup dependencies, then defer optional initialization where safe.
+Preserve a fresh window and setup side effects per file. Do not alias distinct
+jsdom versions.
+
+### 3. Reduce VM memory consumption
+
+**Very high memory impact | Medium risk | VM**
+
+Track memory across successive files and check whether completed contexts,
+module registries, DOM objects, timers or listeners remain reachable. Distinguish
+retained references from delayed garbage collection and legitimate cache growth.
+Fix confirmed retention first. If memory still grows, test bounded caches and
+worker recycling between files, measuring the startup cost of recycling.
+
+### 4. Skip unnecessary Vite transformations
+
+**High potential | Medium risk | Both modes**
+
+Profile remaining SSR transforms, starting with Vite. The [native loading
+path](./src/cli/worker.ts) already handles selected prebuilt dependencies.
+Measure additional candidates independently, checking package imports and file
+URLs. Keep Vite in charge when plugins, aliases, mocks, export conditions or
+source maps require it.
+
+### 5. Reduce worker-parent module requests
+
+**High potential | Low to medium risk | Both modes**
 
 One [instrumented VueUse run](./FUNCTION-CALLS.md) recorded about 48,500
 module transport calls. Measure round-trip latency, payload sizes and duplicate
-requests before changing the [protocol](./src/protocol.ts). First try combining
-identical in-flight requests, accounting for importer and fetch options. If
-message latency dominates, test batching known static dependencies. Share
-immutable source data only, not evaluated module state.
+requests before changing the [protocol](./src/protocol.ts). First combine
+identical in-flight requests accounting for importer and fetch options. Test
+batching static dependencies only if latency dominates. Share immutable source,
+not evaluated state.
 
-## Medium impact
+### 6. Cache eligible transformations across runs
 
-### 5. Cache eligible transformation results across runs
+**High potential on warm runs | Medium risk | Both modes**
 
-Extend beyond the existing [in-memory hoist cache](./src/modules/hoists.ts)
-and Node compile cache. Persist transformed source only when source content,
-configuration, plugin inputs, dependency changes, resolution conditions and
-tool versions can be tracked reliably. Bypass the cache otherwise. Measure
-warm reruns separately from cold CI starts and test invalidation after edits.
+Extend beyond the [in-memory hoist cache](./src/modules/hoists.ts) and Node
+compile cache. Persist transformed source only when source content, configuration,
+plugin inputs, dependencies, resolution conditions and tool versions can be
+tracked reliably. Bypass the cache otherwise. Test invalidation after edits
+and measure cold-start overhead separately.
 
-### 6. Schedule slow files first
+### 7. Reduce worker bootstrap imports
 
-Use historical file durations to order the [execution queue](./src/cli/execution.ts)
-so long files are less likely to leave other workers idle at the end. Keep
-discovery order for reporting and as a fallback for unknown durations. Start
-with isolated runs and compare worker idle time on suites with uneven file costs.
-
-### 7. Choose concurrency based on workload and memory
-
-Compare the [current CPU-based default](./src/cli/main.ts) with limits informed
-by environment, available memory and file count. In one React Query experiment,
-moving from four to eight workers cut wall time from 10.86 s to 7.44 s but
-raised peak RSS from 1,208 to 1,925 MiB. Respect explicit `maxWorkers` settings
-and keep the pool bounded; earlier spare-worker experiments increased contention.
-
-### 8. Reduce worker bootstrap imports
+**Medium to high potential | Low risk | Primarily fresh workers**
 
 The [worker entry point](./src/worker.ts) took 73-79 ms to reach after the
-preload probe, including static imports. Profile that import graph and try
-deferring rarely used features such as inline snapshot updates or expensive
-failure formatting. Measure both startup and first use so work moved into
-collection is not mistaken for a speedup.
+preload probe, including static imports. Profile that graph and defer rarely
+used features such as inline snapshot updates or failure formatting. Measure
+first use as well as startup so moving work into collection does not count as
+a speedup.
 
-## Small impact
+### 8. Schedule slow files first
 
-### 9. Batch terminal output
+**Medium potential | Low risk | Both isolated modes**
 
-The [reporter](./src/cli/execution.ts) writes one line per result. Buffer
-successful results in bounded chunks, flush before errors and respect stream
-backpressure. Compare large suites with redirected output and verify unchanged
-text, ordering and exit status.
+Use historical durations to order the [execution queue](./src/cli/execution.ts).
+Preserve discovery order for reporting and as a fallback for unknown durations.
+Measure worker idle time on uneven suites. Leave shared-state runs unchanged.
 
-### 10. Avoid redundant test file reads
+### 9. Choose concurrency based on workload and memory
 
-The [scheduler](./src/cli/execution.ts) reads every file to detect environment
-directives before Vite loads it. Measure duplicate reads and try reusing source
-where the loader permits it, or overlap directive detection with active tests.
-Preserve all currently accepted directive positions and invalid-environment errors.
+**Medium potential | Low to medium risk | Both modes**
+
+Compare the [CPU-based default](./src/cli/main.ts) with limits informed by
+environment, isolation mode, memory and file count. In an earlier React Query
+experiment, moving from four to eight workers cut wall time from 10.86 s to
+7.44 s but raised peak RSS from 1,208 to 1,925 MiB. Respect explicit
+`maxWorkers` and avoid spare workers that increase contention.
+
+### 10. Optimize assertion hot paths
+
+**Medium potential | Medium risk | Both modes**
+
+Profile the [shared assertion core](./src/assertion/core.ts), deep equality
+and asymmetric matchers on assertion-heavy suites. Target allocations and
+failure formatting on successful assertions. Preserve equality semantics,
+custom matchers and failure diagnostics.
+
+### 11. Batch terminal output
+
+**Low potential | Low risk | Both modes**
+
+Buffer successful results in bounded chunks in the [reporter](./src/cli/execution.ts).
+Flush before errors and respect backpressure. Verify unchanged text, ordering
+and exit status with terminal and redirected output.
+
+### 12. Avoid redundant test file reads
+
+**Low potential | Low risk | Both modes**
+
+Measure duplicate reads between [environment detection](./src/cli/execution.ts)
+and Vite. Reuse source where the loader permits it or overlap detection with
+active tests. Preserve accepted directive positions and invalid-environment errors.
 
 ## Suggested experiment order
 
-1. **Lower-cost changes:** native loading, scheduling, bootstrap imports,
-   output batching and file reads (3, 6, 8, 9, 10).
-2. **Shared infrastructure:** module transport, concurrency and persistent
-   caching (4, 7, 5).
-3. **Isolation-sensitive changes:** DOM initialization and reusable execution
-   contexts (2, 1).
+1. **Profile first:** separate compilation, evaluation and transport costs
+   and track VM memory across files (1, 3, 5).
+2. **Lower-risk changes:** bootstrap imports, scheduling, request deduplication,
+   output batching and redundant reads (7, 8, 5, 11, 12).
+3. **Module loading and setup:** native loading, compilation reuse, DOM
+   initialization and persistent transformations (4, 1, 2, 6).
+4. **Memory and scaling:** address confirmed retention, test recycling if
+   needed, then tune concurrency (3, 9). Revisit assertions if profiles show
+   significant remaining cost (10).
 
 ## Acceptance criteria
 
-- Compare one change at a time using at least five alternating before/after
+- Compare one change at a time with at least five alternating before/after
   samples. Report median and range for wall time, CPU time and peak RSS.
-- Test cold and warm caches separately at one, four and eight workers. Use
-  both the [scaling benchmark](./benchmarks/scaling.mjs) and representative
-  [upstream suites](./BENCHMARKS.md). Peak process RSS is not total memory
-  across child processes.
-- Require passing exit statuses and identical passed, failed, skipped and todo
-  counts. Resolve the recorded Zod parity failure before claiming a Zod speedup.
-- For changes to isolation or scheduling, vary file order and check for leaked
-  state, missing or duplicate files, and workers left running after shutdown.  
-  
-  
-Vite falls back because **Rolldown uses native Rust bindings that aren't compatible with our VM isolation yet.**
-
-We encountered three problems:
-
-1. **Native addons:** Our VM loader rejects `.node` binaries.
-2. **Module loading:** Some CommonJS dependencies synchronously require ES modules.
-3. **Cross-realm identity:** Even after enabling native loading, Rolldown rejected VM-created objects and regular expressions. This caused 88 test failures.
-
-For example:
-
-```text
-Value is none of these types `String`, `RegExp`
-on BindingViteResolvePluginConfig.builtins
-```
-
-The fallback in `execution.ts` detects explicitly externalized file URLs or native addons and selects fresh workers.
-
-**Can we eliminate the fallback?** Potentially. The next approach I'd investigate is a native-module bridge that converts VM values into host-realm equivalents at the binding boundary.
-
-However, the current fallback is broader than necessary. We could first narrow it so ordinary externalized JavaScript files don't unnecessarily disable VM isolation.
+- Measure fresh workers and VM separately, with cold and warm caches at one,
+  four and eight workers. Use the [scaling benchmark](./benchmarks/scaling.mjs)
+  and [upstream harness](./benchmarks/upstream.mts).
+- Require passing CLI and compatibility tests, successful exits and identical
+  passed/failed/skipped/todo counts against Vitest on all seven upstream suites.
+  Also check the [standalone Zod VM case](./perfvormance.md#vm-rerun-and-limitations):
+  full-suite parity did not rule out a failure when run alone.
+- For isolation or scheduling changes, vary file order and check for leaked
+  globals, modules, DOM state, mocks, timers, hooks and snapshots. Check for
+  missing or duplicate files and workers left running after shutdown.
+- Preserve default fresh-worker isolation. Keep changes that weaken isolation
+  or materially increase memory opt-in and document the trade-off.
