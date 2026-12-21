@@ -1,8 +1,8 @@
 # Performance investigation
 
-## Vitest vs fresh workers vs VM isolation (2026-12-20, updated 22:11 local)
+## Vitest vs fresh workers vs VM isolation (2026-12-20, Vite VM rerun 2026-12-21)
 
-**Six suites matched Vitest in VM isolation. Vite matched using the fresh-worker fallback.** VueUse unit showed the largest wall-time reduction versus fresh workers (59.3%), at a cost of 1,142 MiB more peak RSS. On clean Zod, VM isolation reduced median wall time by 10.6% but more than doubled peak RSS. Keep fresh workers as the default where memory is limited.
+**All seven selected suites matched Vitest in VM isolation.** Vite now runs in per-file VMs with native interop enabled. VueUse unit showed the largest wall-time reduction versus fresh workers (59.3%), at a cost of 1,142 MiB more peak RSS. On clean Zod, VM isolation reduced median wall time by 10.6% but more than doubled peak RSS. Keep fresh workers as the default where memory is limited.
 
 ### Median wall time and peak memory
 
@@ -14,13 +14,13 @@ Each cell is **wall seconds / peak RSS in MiB**, with the two medians calculated
 | Vue reactivity | 2.31 / 394.2 | 1.72 / 487.7 | 1.68 / 605.0 | 487/0/4/0 | VM |
 | Zustand | 3.78 / 171.1 | 2.56 / 696.9 | 1.75 / 844.9 | 289/0/0/0 | VM |
 | Zod | 21.66 / 394.9 | 12.25 / 1083.5 | 10.95 / 2451.1 | 2898/0/0/0 | VM |
-| Vite | 2.14 / 263.6 | 2.99 / 606.5 | 2.73 / 610.7 | 161/0/0/0 | Fresh fallback |
+| Vite | 2.14 / 263.6 | 2.99 / 606.5 | 2.34 / 630.6 | 161/0/0/0 | VM (`vmNative`) |
 | VueUse server | 0.78 / 177.0 | 0.76 / 251.2 | 0.84 / 257.0 | 2/0/0/0 | VM |
 | VueUse unit | 34.27 / 261.0 | 26.12 / 994.6 | 10.63 / 2136.6 | 964/0/1/1 | VM |
 
 ### VM rerun and limitations
 
-After the compatibility fixes, all 12 reruns of the four previously failing suites exited 0. The [Vite config](./benchmarks/vite.compat.mts) explicitly externalizes a file URL, so the runner selects fresh workers before collection. Its 2.73 s result is **not** a VM speedup.
+The December 20 Vite rerun used fresh workers despite requesting VM isolation (2.73 s / 610.7 MiB). The December 21 rerun uses the [Vite VM config](./benchmarks/vite.vm.compat.mts), which opts into native interop while keeping a separate VM for each test file. All three samples passed 161 tests, with no fallbacks.
 
 The following counts are from the **original failed runs**, excluded from the medians:
 
@@ -37,6 +37,7 @@ Three serial rounds per batch, four workers maximum, Node v26.15.0 on Linux/x64.
 
 - Original batch (21:48–21:57): each round ran all seven suites with Vitest, then fresh workers, then VM isolation.
 - Follow-up (22:07–22:11): each round ran clean Zod with Vitest and fresh workers, then requested VM isolation for Vue reactivity, Zod, Vite and VueUse unit, in that order. These 18 measurements replaced the corresponding original samples. Other cells retain the original measurements, so small differences across batches may reflect system load.
+- December 21: reran only the Vite VM column with the same test selection, Node version, worker limit, and fresh compile cache per invocation. The Vite Vitest and fresh-worker columns are still from December 20.
 
 Each invocation used a fresh Node compile cache; OS caches were not cleared. Fixed order may favor later runs. GNU time reports the largest process's peak RSS, not the sum across child processes; worker threads share one process. Compare memory across different worker models with caution.
 
@@ -46,40 +47,44 @@ Each invocation used a fresh Node compile cache; OS caches were not cleared. Fix
 | Vue reactivity (`c4718f1`, 4.1.12) | 2.31, 5.28, 2.07 | 1.72, 1.75, 1.62 | 1.68, 1.60, 1.71 |
 | Zustand (`e76346b`, 5.1.0) | 4.12, 3.78, 3.20 | 6.94, 2.56, 2.36 | 1.87, 1.75, 1.65 |
 | Zod (`e330964`, 4.1.5) | 21.99, 21.66, 18.01 | 12.25, 12.23, 15.01 | 14.39, 10.89, 10.95 |
-| Vite (`e89f649`, 5.1.2) | 2.26, 2.14, 1.89 | 2.99, 2.65, 5.58 | 2.76, 2.53, 2.73 (fresh fallback) |
+| Vite (`e89f649`, 5.1.2) | 2.26, 2.14, 1.89 | 2.99, 2.65, 5.58 | 2.45, 2.34, 2.30 |
 | VueUse server (`51bd204`, 5.1.0) | 1.02, 0.78, 0.77 | 0.92, 0.74, 0.76 | 0.90, 0.84, 0.77 |
 | VueUse unit (`51bd204`, 5.1.0) | 34.27, 35.24, 33.46 | 28.87, 26.12, 21.74 | 10.63, 12.92, 10.30 |
 
 **Zod caveat:** All nine replacement measurements used clean `e330964`, unlike the original modified checkout. All full-suite runs passed, but the V8 fast-properties assertion still failed when running `error.test.ts` alone in VM mode.
 
-## Benchmark suite rerun (2026-12-20)
+## Benchmark suite rerun (2026-12-21)
 
-Ran `pnpm benchmark:upstream` (three samples per runner, four workers) against the working tree, which includes uncommitted changes under `src/`. The report is in [BENCHMARKS.md](./BENCHMARKS.md), which also has the individual samples.
+Ran `pnpm benchmark:upstream --samples 3 --workers 4` on 2026-12-21 against the working tree, which includes uncommitted changes under `src/`. The upstream checkouts were at the revisions listed in the report. The report is in [BENCHMARKS.md](./BENCHMARKS.md), which also has the individual samples.
 
 | Suite | Vitest wall median (s) | Custom wall median (s) | Vitest / custom wall | Vitest RSS (MiB) | Custom RSS (MiB) | Parity |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
-| React Query | 6.63 | 6.20 | 1.07x | 255.4 | 1137.6 | match |
-| Vue reactivity | 1.58 | 1.39 | 1.14x | 495.2 | 494.6 | match |
-| Zustand | 2.58 | 1.90 | 1.36x | 175.7 | 711.5 | match |
-| Zod | 17.81 | 10.43 | not comparable | 490.5 | 1139.7 | **mismatch** |
-| Vite | 1.59 | 2.16 | 0.74x | 268.0 | 617.2 | match |
-| VueUse server | 0.60 | 0.69 | 0.87x | 178.2 | 245.3 | match |
-| VueUse unit | 28.19 | 21.18 | 1.33x | 260.3 | 980.8 | match |
+| React Query | 6.81 | 6.89 | 0.99x | 253.3 | 1151.9 | match |
+| Vue reactivity | 1.63 | 1.43 | 1.14x | 491.4 | 484.7 | match |
+| Zustand | 2.76 | 2.23 | 1.24x | 175.2 | 703.4 | match |
+| Zod | 16.11 | 10.72 | 1.50x | 395.8 | 1109.1 | match |
+| Vite | 1.62 | 2.47 | 0.66x | 265.7 | 601.1 | match |
+| VueUse server | 0.61 | 0.71 | 0.86x | 180.5 | 248.2 | match |
+| VueUse unit | 29.57 | 20.46 | 1.45x | 257.5 | 985.4 | match |
 
-**Zod is a correctness regression, not a speedup.** In two Zod-only reruns (`pnpm benchmark:upstream --suite zod`, latest at 19:30 local time), all six custom samples failed `packages/zod/src/v4/classic/tests/error.test.ts` > `safeParse builds the error on first read` > `result keeps fast properties` (2897/1/0/0 instead of 2898/0/0/0). That test asserts V8 fast-property layout with `%HasFastProperties`, so it is sensitive to how the runner evaluates modules. The 10.43 s custom median comes from runs that failed, so it is not a valid comparison. The 17:14 full-suite run had one passing custom sample, and earlier 2026-12-20 measurements reported Zod parity as matching, so this looks like a recent change. The likely cause is among the uncommitted `src/` changes, but I have not isolated it.
+Every sample exited 0 and every suite's pass/fail/skip/todo counts matched Vitest.
 
-Elsewhere, the custom runner was faster on React Query, Vue reactivity, Zustand, and VueUse unit, and slower on Vite and VueUse server. Peak RSS stays two to four times Vitest's on the larger suites.
+**Zod mismatch from 2026-12-20 did not recur.** All six custom samples passed 2898/0/0/0, matching Vitest. The earlier 2897/1/0/0 failure in `error.test.ts` > `safeParse builds the error on first read` > `result keeps fast properties` did not reproduce in this run. I did not isolate which change, if any, resolved it, so the cause remains unexplained. The Zod speedup is now a valid comparison.
+
+Compared with 2026-12-20, the custom runner's relative wall time moved up on Zod (no longer "not comparable") and React Query (now 0.99x instead of 1.07x). Vite is still slower on the custom runner (0.66x). Peak RSS stays two to four times Vitest's on the larger suites.
 
 ### Node-only benchmark (`pnpm benchmark`)
 
-Baseline: Vitest 4.1.5. Medians with ranges in brackets, three samples per runner.
+Baseline: Vitest 4.1.5, installed flat in `/tmp/vitest-baseline` (with `jsdom` 27 and `happy-dom` 20) and passed via `BASELINE_VITEST`. Run with the script's default of 7 samples per runner, 2 workers; medians with ranges in brackets.
 
 | Workload | Custom (ms) | Baseline (ms) | Baseline / custom |
 | --- | ---: | ---: | ---: |
-| startup-ts (1 file) | 234.3 [229.3–268.1] | 393.6 [359.2–430.1] | 1.68x |
-| node-100 (100 files) | 1981.6 [1937.5–2069.0] | 5516.3 [5498.6–5569.1] | 2.78x |
+| startup-ts (1 file) | 244.2 [225.6–268.4] | 368.3 [351.3–398.0] | 1.51x |
+| node-100 (100 files) | 2074.4 [2019.2–2092.1] | 5771.3 [5678.9–6149.3] | 2.78x |
+| react-jsdom | 3735.6 [3680.9–3837.1] | 6502.2 [6331.6–6687.5] | 1.74x |
+| react-happy-dom | 1592.3 [1560.7–1643.3] | 3974.9 [3908.3–4008.6] | 2.50x |
 
-The react-jsdom and react-happy-dom workloads did not run. The baseline Vitest installed in pnpm's store cannot resolve `jsdom` from the generated temporary project (`ERR_MODULE_NOT_FOUND`), so the script aborts before measuring them. Those workloads need a flat-installed baseline Vitest.
+The previous run could not measure the DOM workloads: the baseline Vitest in pnpm's store cannot resolve `jsdom` from the generated project (`ERR_MODULE_NOT_FOUND`), so the script aborted. The flat install resolves this. The startup-ts and node-100 rows use the same workloads and Vitest version as the 2026-12-20 table (startup-ts moved from 1.68x to 1.51x; node-100 stayed at 2.78x), but this run used 7 samples instead of 3.
 
 A fresh three-sample JS DOM scaling run of 32 tiny files measured median wall time and peak RSS:
 

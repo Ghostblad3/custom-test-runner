@@ -13,6 +13,7 @@ export interface WorkerOptions {
   clearMocks: boolean
   vitestAlias: boolean
   isolate: boolean | 'vm'
+  vmNative?: boolean
   update: boolean
   name?: string
   testTimeout: number

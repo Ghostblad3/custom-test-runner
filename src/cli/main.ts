@@ -45,6 +45,8 @@ export async function main(prewarmed?: PrewarmedWorker) {
 
   if (typeof isolate !== 'boolean' && isolate !== 'vm')
     throw new TypeError('isolate must be a boolean or "vm"')
+  if (test.vmNative !== undefined && typeof test.vmNative !== 'boolean')
+    throw new TypeError('vmNative must be a boolean')
 
   const vitestAlias = values['vitest-alias'] ?? test.vitestAlias ?? false
   const root = resolve(cwd, values.root ? '.' : (viteConfig.root ?? '.'))

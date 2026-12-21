@@ -201,6 +201,49 @@ test('only skips Vite transforms for file URLs explicitly listed in ssr.external
   assert.match((await runWithEnv({ TEST_VM: '1' })).stdout, /1 passed, 0 failed/)
 })
 
+test('allows native Vite dependencies without falling back from per-file VM isolation', async (t) => {
+  const { run } = await fixture(t, {
+    'package.json': '{"type":"module"}',
+    'custom-test-runner.config.ts': `
+      export default {
+        test: { isolate: 'vm', vmNative: true },
+        ssr: { external: [new URL('./generated.mjs', import.meta.url).href] },
+      }
+    `,
+    'generated.mjs': `export { createServer } from 'vite'`,
+    'required.mjs': `export const value = 'esm'`,
+    'compiled.cjs': `throw new Error('the custom extension hook was not used')`,
+    'a.test.ts': `
+      import { createRequire } from 'node:module'
+      import { expect, test } from 'custom-test-runner'
+      const require = createRequire(import.meta.url)
+      test('runs Vite and compiles custom CommonJS in the VM', async () => {
+        const { createServer } = await import(new URL('./generated.mjs', import.meta.url).href)
+        const server = await createServer({ configFile: false, server: { middlewareMode: true, ws: false } })
+        await server.close()
+
+        require.extensions['.cjs'] = (module, filename) => {
+          module._compile('module.exports = { value: require("./required.mjs").value }', filename)
+        }
+        expect(require('./compiled.cjs')).toStrictEqual({ value: 'esm' })
+        process.__vmNativeWorker = true
+        globalThis.__vmNativeFile = true
+      })
+    `,
+    'b.test.ts': `
+      import { createRequire } from 'node:module'
+      import { expect, test } from 'custom-test-runner'
+      test('reuses the worker but not the VM or its loader hooks', () => {
+        expect(process.__vmNativeWorker).toBe(true)
+        expect(globalThis.__vmNativeFile).toBeUndefined()
+        expect(createRequire(import.meta.url).extensions['.cjs']).toBeUndefined()
+      })
+    `,
+  })
+
+  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
+})
+
 test('collects nested asynchronous suites after the test module initializes', async (t) => {
   const { run } = await fixture(t, {
     'suites.test.ts': `

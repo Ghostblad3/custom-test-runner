@@ -48,7 +48,7 @@ export async function runTestFiles(
     async function workerOptions(mode: Environment) {
       const settings = createWorkerOptions(options, mode)
 
-      if (nativeEntry && settings.isolate === 'vm') settings.isolate = true
+      if (nativeEntry && settings.isolate === 'vm' && !settings.vmNative) settings.isolate = true
       if (mode === 'node') return settings
 
       // Retry misses: the first run can finish building the bundle during execution.
@@ -138,6 +138,7 @@ function createWorkerOptions(options: ExecutionOptions, environment: Environment
     clearMocks: options.test.clearMocks ?? false,
     vitestAlias: options.vitestAlias,
     isolate: options.isolate,
+    vmNative: options.test.vmNative,
     update: options.update,
     name: options.name,
     testTimeout: options.testTimeout,

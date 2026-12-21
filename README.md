@@ -33,7 +33,7 @@ By default (`test.isolate: true`), every test file runs in a fresh worker, even 
 
 **Experimental:** `test: { isolate: 'vm' }` reuses a worker for Node, jsdom or happy-dom files but creates a new VM global, runner, module registry and (for DOM environments) window per file. Failed files retire their worker. The CLI enables Node's experimental VM modules in these workers; Node may print an experimental warning.
 
-Use `true` for the strongest isolation. VM contexts are not a sandbox: Node built-ins, process internals, and the jsdom library itself are shared. If `ssr.external` lists a `file://` URL or `.node` entry, the entire run uses fresh workers so native bindings receive values from the same realm. For other native addons or synchronous `require()` of ESM, set `isolate: true` explicitly. Avoid VM mode for tests that mutate shared objects, leave I/O running, or change installed dependencies. VM mode can reduce startup time but increase peak memory. Compare results and memory on your suite before adopting it.
+Use `true` for the strongest isolation. VM contexts are not a sandbox: Node built-ins, process internals, and the jsdom library itself are shared. If `ssr.external` lists a `file://` URL or `.node` entry, VM mode defaults to fresh workers. To keep per-file VMs for compatible native dependencies such as Vite/Rolldown, opt in with `test: { isolate: 'vm', vmNative: true }`. Node loads native addons and synchronous `require()` of explicitly marked ESM in the worker realm, so those modules and their state can be shared across files. This is not a general fix for cross-realm APIs; use `isolate: true` if a dependency still fails. Avoid VM mode for tests that mutate shared objects, leave I/O running, or change installed dependencies. VM mode can reduce startup time but increase peak memory. Compare results and memory on your suite before adopting it.
 
 Workers are created on demand within the `--maxWorkers` limit, without per-worker spares. Benchmark worker counts on your own suite: more workers can increase startup contention and memory use rather than improve runtime. Keep isolation enabled unless your suite supports shared state.
 
@@ -138,7 +138,7 @@ node ../custom-test-runner/dist/cli.js run tests/ --config vitest.config.mts --m
 node ../custom-test-runner/dist/cli.js run packages/zod/src/ --config vitest.root.mjs --maxWorkers 2 --vitest-alias
 ```
 
-For Vite, build the runtime bundle first. This comparison uses selected module-runner, config, environment, logging, transform, and source-map unit tests. Both runners use the upstream `isolate: false` setting. The custom runner's compatibility config externalizes the prebuilt Vite entry by both package name and file URL; Vite source under test still goes through SSR transforms.
+For Vite, build the runtime bundle first. This comparison uses selected module-runner, config, environment, logging, transform, and source-map unit tests. The standard comparison uses the upstream `isolate: false` setting. The custom runner's compatibility configs externalize the prebuilt Vite entry by both package name and file URL; Vite source under test still goes through SSR transforms.
 
 ```bash
 # From the Vite checkout
@@ -148,7 +148,8 @@ files=(
   packages/vite/src/node/__tests__/{config,env,logger,oxc,runnerImport,sourcemap}.spec.ts
 )
 ./node_modules/.bin/vitest run "${files[@]}" --config vitest.config.ts --maxWorkers=2
-node ../custom-test-runner/dist/cli.js run "${files[@]}" --config vitest.config.ts --maxWorkers 2 --vitest-alias
+node ../custom-test-runner/dist/cli.js run "${files[@]}" --config ../custom-test-runner/benchmarks/vite.compat.mts --maxWorkers 2 --vitest-alias
+node ../custom-test-runner/dist/cli.js run "${files[@]}" --config ../custom-test-runner/benchmarks/vite.vm.compat.mts --maxWorkers 4 --vitest-alias
 ```
 
 VueUse's compatibility config selects one upstream project at a time: `server` runs in Node, and `unit` runs in jsdom. Neither run needs a Playwright browser. The adapter lets Node load Vue's CommonJS entry instead of inlining it as ESM.

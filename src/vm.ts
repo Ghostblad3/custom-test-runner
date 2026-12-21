@@ -3,8 +3,9 @@ import type { WorkerOptions } from './protocol.js'
 import { AsyncLocalStorage, createHook } from 'node:async_hooks'
 import { readFileSync } from 'node:fs'
 import { Module as CommonJsModule, createRequire, findPackageJSON, isBuiltin } from 'node:module'
-import { dirname } from 'node:path'
+import { dirname, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { types } from 'node:util'
 import { cachedDataVersionTag } from 'node:v8'
 import { constants, createContext, Script, SourceTextModule, SyntheticModule, type Module } from 'node:vm'
 import * as environment from './environment.js'
@@ -24,11 +25,11 @@ const scripts = new Map<string, Script>()
 const importer = new AsyncLocalStorage<(id: string, parent: string) => Promise<Module>>()
 let version = cachedDataVersionTag()
 
-function commonJsScript(filename: string, domBundle: WorkerOptions['domBundle']) {
-  let script = scripts.get(filename)
+function commonJsScript(filename: string, domBundle: WorkerOptions['domBundle'], code?: string) {
+  let script = code === undefined ? scripts.get(filename) : undefined
 
   if (!script) {
-    const source = readFileSync(filename, 'utf8').replace(/^#![^\n]*/, '')
+    const source = (code ?? readFileSync(filename, 'utf8')).replace(/^#![^\n]*/, '')
     const url = pathToFileURL(filename).href
 
     script = new Script(`(function(exports, require, module, __filename, __dirname) {${source}\n})`, {
@@ -42,10 +43,16 @@ function commonJsScript(filename: string, domBundle: WorkerOptions['domBundle'])
       },
     })
 
-    if (filename === domBundle || url.includes('/node_modules/')) scripts.set(filename, script)
+    if (code === undefined && (filename === domBundle || url.includes('/node_modules/'))) scripts.set(filename, script)
   }
 
   return script
+}
+
+function isEsm(filename: string, url: string): boolean {
+  const manifest = filename.endsWith('.js') && findPackageJSON(url)
+
+  return filename.endsWith('.mjs') || (!!manifest && JSON.parse(readFileSync(manifest, 'utf8')).type === 'module')
 }
 
 function createRegistry(options: WorkerOptions) {
@@ -90,8 +97,33 @@ function createRegistry(options: WorkerOptions) {
     return clone
   }
 
+  function execute(mod: NodeJS.Module, script: Script, filename: string) {
+    const wrapper = script.runInContext(context)
+
+    wrapper.call(mod.exports, mod.exports, mod.require, mod, filename, dirname(filename))
+  }
+
+  function loadJavaScript(mod: NodeJS.Module, filename: string) {
+    if (options.vmNative && isEsm(filename, pathToFileURL(filename).href)) mod.exports = hostRequire(filename)
+    else execute(mod, commonJsScript(filename, options.domBundle), filename)
+  }
+
+  const extensions: NodeJS.RequireExtensions = {
+    '.js': loadJavaScript,
+    '.json': (mod, filename) => { mod.exports = context.JSON.parse(readFileSync(filename, 'utf8')) },
+    '.node': (mod, filename) => {
+      if (!options.vmNative) throw new Error(`Native addons require isolate: true or test.vmNative: ${filename}`)
+
+      mod.exports = hostRequire(filename)
+    },
+  }
+
   class LocalModule extends CommonJsModule {
     static createRequire = localRequire
+
+    _compile(code: string, filename: string) {
+      execute(this, commonJsScript(filename, options.domBundle, code), filename)
+    }
   }
 
   function localRequire(parent: string | URL): NodeJS.Require {
@@ -105,24 +137,21 @@ function createRegistry(options: WorkerOptions) {
       if (filename === 'node:util' || filename === 'util') return util
       if (isBuiltin(filename)) return native(filename)
       if (cache[filename]) return cache[filename].exports
-      if (filename.endsWith('.node')) throw new Error(`Native addons require isolate: true: ${filename}`)
 
       const mod = new LocalModule(filename)
+      const url = pathToFileURL(filename).href
+      const loader = extensions[extname(filename)] ?? extensions['.js']
 
       mod.filename = filename
+      mod.exports = new context.Object()
       mod.require = localRequire(filename)
       cache[filename] = mod
 
       try {
-        const mock = Reflect.get(context, virtualModules)?.(pathToFileURL(filename).href)
+        const mock = Reflect.get(context, virtualModules)?.(url)
 
         if (mock) mod.exports = mock()
-        else if (filename.endsWith('.json')) mod.exports = context.JSON.parse(readFileSync(filename, 'utf8'))
-        else {
-          const execute = commonJsScript(filename, options.domBundle).runInContext(context)
-
-          execute.call(mod.exports, mod.exports, mod.require, mod, filename, dirname(filename))
-        }
+        else loader(mod, filename)
 
         mod.loaded = true
 
@@ -134,7 +163,7 @@ function createRegistry(options: WorkerOptions) {
       }
     }
 
-    return Object.assign(require, native, { cache })
+    return Object.assign(require, native, { cache, extensions })
   }
 
   function synthetic(url: string, value: unknown, defaultExport = value) {
@@ -169,10 +198,8 @@ function createRegistry(options: WorkerOptions) {
     }
 
     const filename = fileURLToPath(url)
-    const manifest = filename.endsWith('.js') && findPackageJSON(url)
 
-    if (!filename.endsWith('.mjs') && !(manifest && JSON.parse(readFileSync(manifest, 'utf8')).type === 'module'))
-      return synthetic(url, localRequire(url)(filename))
+    if (!isEsm(filename, url)) return synthetic(url, localRequire(url)(filename))
 
     const tag = cachedDataVersionTag()
 
@@ -260,11 +287,22 @@ export async function runIsolated(file: string, options: WorkerOptions, request:
   })
   const env = process.env
   const listeners = new Map(process.eventNames().map(name => [name, process.rawListeners(name)]))
+  const regExpCheck = Object.getOwnPropertyDescriptor(RegExp, Symbol.hasInstance)
 
   process.env = { ...env }
   hook.enable()
 
   try {
+    if (options.vmNative) {
+      // Native bindings can check VM regex literals against the worker's constructor.
+      Object.defineProperty(RegExp, Symbol.hasInstance, {
+        configurable: true,
+        value(this: typeof RegExp, value: unknown) {
+          return (this === RegExp && types.isRegExp(value)) || Function.prototype[Symbol.hasInstance].call(this, value)
+        },
+      })
+    }
+
     const load = createRegistry(options)
 
     return await importer.run(load, async () => {
@@ -281,6 +319,11 @@ export async function runIsolated(file: string, options: WorkerOptions, request:
   } finally {
     hook.disable()
     process.env = env
+
+    if (options.vmNative) {
+      if (regExpCheck) Object.defineProperty(RegExp, Symbol.hasInstance, regExpCheck)
+      else Reflect.deleteProperty(RegExp, Symbol.hasInstance)
+    }
 
     for (const name of new Set([...listeners.keys(), ...process.eventNames()])) {
       const previous = listeners.get(name) ?? []
