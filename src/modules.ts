@@ -24,6 +24,8 @@ type Resolve = (id: string, importer: string) => Promise<string>
 type DynamicImport = (id: string) => Promise<Module>
 
 const AsyncFunction: FunctionConstructor = Object.getPrototypeOf(async () => {}).constructor
+const parameters = [ssrImportKey, ssrDynamicImportKey, ssrModuleExportsKey, ssrExportAllKey, ssrExportNameKey, ssrImportMetaKey]
+const signature = parameters.join(',')
 
 export function createModuleLoader(
   root: string,
@@ -37,6 +39,7 @@ export function createModuleLoader(
           options?: unknown
         },
   ) => Promise<FetchResult | string>,
+  compile?: (id: string, code: string, signature: string) => (...args: unknown[]) => Promise<void>,
 ) {
   const base = new ESModulesEvaluator()
   const require = createRequire(import.meta.url)
@@ -137,15 +140,11 @@ export function createModuleLoader(
 
       contexts.set(normalize(importer), dynamicImport)
       // Vite's default evaluator seals the namespace, which prevents spying on live exports.
-      await new AsyncFunction(
-        ssrImportKey,
-        ssrDynamicImportKey,
-        ssrModuleExportsKey,
-        ssrExportAllKey,
-        ssrExportNameKey,
-        ssrImportMetaKey,
-        `"use strict";\n${code}`,
-      )(
+      const execute = compile
+        ? compile(module.id, code, signature)
+        : new AsyncFunction(...parameters, `"use strict";\n${code}`)
+
+      await execute(
         (id: string, metadata: Parameters<typeof staticImport>[1]) =>
           pending.length || flushing || registry.size
             ? substitute(id, importer, () => staticImport(id, metadata))

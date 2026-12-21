@@ -56,13 +56,17 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
   }
 }
 
-export async function createRuntime(options: WorkerOptions, request: Parameters<typeof createModuleLoader>[1]) {
+export async function createRuntime(
+  options: WorkerOptions,
+  request: Parameters<typeof createModuleLoader>[1],
+  compile?: Parameters<typeof createModuleLoader>[2],
+) {
   const teardown = await setupEnvironment(options, globalThis)
   let runner: ReturnType<typeof createModuleLoader> | undefined
   let alias: ReturnType<typeof registerHooks> | undefined
 
   try {
-    const modules = createModuleLoader(options.root, request)
+    const modules = createModuleLoader(options.root, request, compile)
 
     runner = modules
 

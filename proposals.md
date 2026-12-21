@@ -37,11 +37,26 @@ unless otherwise noted. Implementation order also accounts for regression risk.
 
 **Very high potential | Medium risk | VM**
 
-Measure compilation separately from evaluation in the [VM loader](./src/vm.ts).
-For identical transformed modules, test a bounded per-worker cache of V8
-compilation data. Compare cache creation and lookup costs against recompilation
-and measure additional RSS. Fall back to compilation on cache rejection.
-Reuse code, not evaluated modules: keep a new registry and evaluation per file.
+Implemented a [bounded per-worker cache](./src/vm-compiler.ts) of unbound
+`vm.Script` objects for identical Vite transforms. Each context gets a fresh
+async function, registry and evaluation. Direct reuse avoids serializing and
+validating V8 data on this path. Changed source, wrapper parameters or V8 flags
+trigger compilation. Native ESM retains its existing cache rejection fallback.
+
+After building, run `node benchmarks/vm-compile.mjs`. Medians of three runs
+on Node 26.15.0, 128 synthetic modules in 32 fresh contexts per process:
+
+| Strategy | First context compile (ms) | Warm compile per context (ms) | Evaluation per context (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: |
+| AsyncFunction | 6.28 | 0.38 | 0.14 | 65.8 |
+| Serialized V8 data | 7.90 | 0.54 | 0.15 | 68.1 |
+| Reused Script | 6.99 | 0.22 | 0.13 | 67.6 |
+
+Compilation includes lookup, cache population and wrapper creation, but not
+context creation or source transfer. V8 can also cache compilation internally.
+In one four-worker Zod comparison, VM time went from 10.01 to 9.69 s and
+peak RSS from 2451.1 to 2355.2 MiB. All seven VM workloads matched Vitest
+counts. One sample is not enough to establish a suite-level speedup.
 
 ### 2. Reduce DOM and setup initialization
 

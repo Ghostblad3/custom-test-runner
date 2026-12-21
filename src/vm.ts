@@ -10,6 +10,7 @@ import { cachedDataVersionTag } from 'node:v8'
 import { constants, createContext, Script, SourceTextModule, SyntheticModule, type Module } from 'node:vm'
 import * as environment from './environment.js'
 import { virtualModules } from './commonjs-mocks.js'
+import { compileModule } from './vm-compiler.js'
 import * as vite from 'vite/module-runner'
 
 const runtime = new URL('./file-runtime.js', import.meta.url).href
@@ -273,7 +274,7 @@ function createRegistry(options: WorkerOptions) {
     return pending
   }
 
-  return load
+  return { load, compile: compileModule.bind(null, context) }
 }
 
 export async function runIsolated(file: string, options: WorkerOptions, request: Parameters<typeof createRuntime>[1]) {
@@ -303,12 +304,12 @@ export async function runIsolated(file: string, options: WorkerOptions, request:
       })
     }
 
-    const load = createRegistry(options)
+    const { load, compile } = createRegistry(options)
 
     return await importer.run(load, async () => {
       const entry = await load(runtime, import.meta.url)
       const { createRuntime } = entry.namespace as typeof import('./file-runtime.js')
-      const instance = await createRuntime(structuredClone(options), request)
+      const instance = await createRuntime(structuredClone(options), request, compile)
 
       try {
         return await instance.run(file)

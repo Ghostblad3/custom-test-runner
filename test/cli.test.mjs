@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { createContext, Script } from 'node:vm'
+import { compileModule } from '../dist/vm-compiler.js'
 
 const exec = promisify(execFile)
 const root = fileURLToPath(new URL('../', import.meta.url))
@@ -416,6 +418,40 @@ test('shares the environment and dependency cache only with test.isolate disable
     assert.equal(stderr, '')
     assert.match(stdout, /3 passed, 0 failed/)
   }
+})
+
+test('VM compilation reuses scripts but binds each wrapper to its own global and imports', async (t) => {
+  const run = t.mock.method(Script.prototype, 'runInContext')
+  const first = createContext()
+  const second = createContext()
+  const code = 'globalThis.value = await load() + 1'
+  const a = compileModule(first, 'shared.ts', code, 'load')
+  const b = compileModule(second, 'shared.ts', code, 'load')
+  assert.equal(run.mock.calls[0].this, run.mock.calls[1].this)
+  await a(async () => 10)
+  await b(async () => 20)
+  assert.equal(first.value, 11)
+  assert.equal(second.value, 21)
+
+  const changed = compileModule(second, 'shared.ts', code.replace('+ 1', '+ 2'), 'load')
+  await changed(async () => 20)
+  assert.equal(second.value, 22)
+})
+
+test('VM compilation evicts cold modules before recently reused ones', (t) => {
+  const run = t.mock.method(Script.prototype, 'runInContext')
+  const context = createContext()
+  const script = id => {
+    compileModule(context, id, 'return 1', '')
+    return run.mock.calls.at(-1).this
+  }
+  const cold = script('cold')
+  const hot = script('hot')
+  for (let i = 0; i < 512; i++) {
+    script(`module-${i}`)
+    assert.equal(script('hot'), hot)
+  }
+  assert.notEqual(script('cold'), cold)
 })
 
 test('VM isolation reuses the thread but not the file runtime or dependency graph', async (t) => {
