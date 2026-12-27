@@ -73,7 +73,7 @@ try {
     }
     await writeFile(join(project, 'package.json'), '{"type":"module","private":true}')
     await writeFile(join(project, 'custom-test-runner.config.mjs'),
-      `export default { test: { isolate: process.env.SCALING_ISOLATE === 'vm' ? 'vm' : process.env.SCALING_ISOLATE === 'true' } }\n`)
+      `export default { test: process.env.SCALING_ISOLATE === 'vm' ? { isolate: false, vm: true } : { isolate: process.env.SCALING_ISOLATE === 'true' } }\n`)
     for (let index = 0; index < count; index++) {
       await writeFile(join(project, `sample-${index}.test.ts`), `
 import { expect, test } from 'custom-test-runner'

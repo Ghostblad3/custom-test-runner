@@ -2,7 +2,7 @@
 
 Measured 2026-12-21T11:58:35.740Z with Node v26.15.0 on linux/x64 (12th Gen Intel(R) Core(TM) i5-12500H, 16 available logical CPUs).
 3 sample(s) per runner, max 4 workers; runners and workloads never overlap.
-Vitest runs each checkout with its original config and default pool. The custom runner runs in two modes: `workers` uses its default isolation (`test.isolate: true`, a fresh worker per file), and `vm` uses `test.isolate: 'vm'` and `vmNative: true` through a generated config wrapper around each suite’s config.
+Vitest runs each checkout with its original config and default pool. The custom runner runs in two modes: `workers` uses its default isolation (`test.isolate: true`, a fresh worker per file), and `vm` uses `test.isolate: 'vm'` and `vmNative: true` (a per-file VM mode that has since been removed; the numbers below are historical, and the current `isolate: false` + `vm: true` mode is not covered by them) through a generated config wrapper around each suite’s config.
 DOM: each suite’s environment comes from its upstream config. `jsdom` rows report the jsdom version installed in that checkout; `none` rows run in Node without a DOM.
 Baseline uses each checkout’s installed Vitest. Runner order rotates across samples; each invocation gets a fresh Node compile-cache directory. OS caches are not cleared.
 

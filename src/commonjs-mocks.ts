@@ -1,7 +1,7 @@
 import type { MockEntry } from './vi.js'
 import { randomUUID } from 'node:crypto'
 import { createRequire, isBuiltin, registerHooks } from 'node:module'
-import { resolve } from 'node:path'
+import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { types } from 'node:util'
 import { automock } from './vi.js'
@@ -35,11 +35,37 @@ export function createCommonJsMocks(
   let next = 0
   let resolving = false
 
-  function resolveOriginal(require: NodeJS.Require, id: string) {
+  // Specifiers are resolved again for every vi.mock call, and test setup files repeat the same calls in every file a
+  // worker runs. Node's resolver (package.json reads, exports matching, stats) dominated that cost, so memoize it per importer.
+  const resolvedPaths = new Map<string, string>()
+  const unresolvedPaths = new Map<string, unknown>()
+
+  function resolveOriginal(importer: string, id: string) {
+    // Node resolves from the importer's directory, so files in one directory share cache entries.
+    const directory = dirname(importer.startsWith('file:') ? fileURLToPath(importer) : importer)
+    const key = `${directory}\0${id}`
+    const cached = resolvedPaths.get(key)
+
+    if (cached !== undefined) return cached
+
+    const failure = unresolvedPaths.get(key)
+
+    if (failure !== undefined) throw failure
+
     resolving = true
 
     try {
-      return require.resolve(id)
+      const path = createRequire(importer).resolve(id)
+
+      resolvedPaths.set(key, path)
+      return path
+    } catch (error) {
+      // Failed lookups are as costly as successful ones (Node's resolver rereads package.json and stats each path) and
+      // register() retries the same unresolvable mock in every file. Cache only the misses register() treats as
+      // "not a CommonJS module".
+      if (types.isNativeError(error) && 'code' in error && (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'))
+        unresolvedPaths.set(key, error)
+      throw error
     } finally {
       resolving = false
     }
@@ -47,7 +73,7 @@ export function createCommonJsMocks(
 
   function actual(id: string, importer: string): unknown {
     const require = createRequire(importer)
-    const path = resolveOriginal(require, id)
+    const path = resolveOriginal(importer, id)
     const url = asUrl(path)
     const rule = rules.get(url)
 
@@ -134,14 +160,14 @@ export function createCommonJsMocks(
 
   return {
     register(id: string, importer: string, entry?: MockEntry) {
-      const require = createRequire(importer)
       let original: string
 
       try {
-        original = resolveOriginal(require, id)
+        original = resolveOriginal(importer, id)
       } catch (error) {
         // Vite can resolve inputs (such as aliases) that Node's require() cannot.
-        if (types.isNativeError(error) && 'code' in error && error.code === 'MODULE_NOT_FOUND') return
+        // A subpath the package does not export for require() is still reachable as an ES module.
+        if (types.isNativeError(error) && 'code' in error && (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')) return
 
         throw error
       }
@@ -166,6 +192,14 @@ export function createCommonJsMocks(
       install()
     },
     actual,
+    reset() {
+      for (const rule of rules.values()) {
+        delete runtime.cache[rule.path]
+        delete runtime.cache[rule.original]
+      }
+      rules.clear()
+      virtual.clear()
+    },
     close() {
       for (const rule of rules.values()) delete runtime.cache[rule.path]
 

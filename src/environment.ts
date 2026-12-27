@@ -13,7 +13,7 @@ interface DOMWindow {
 
 const preferWindow = new Set([
   'AbortController', 'AbortSignal', 'CustomEvent', 'DOMException', 'Event', 'EventTarget',
-  'FormData', 'File', 'Blob', 'Headers', 'navigator', 'localStorage', 'sessionStorage',
+  'FormData', 'File', 'Blob', 'Headers', 'MessageEvent', 'ErrorEvent', 'navigator', 'localStorage', 'sessionStorage',
 ])
 const skip = new Set(['global', 'globalThis', 'window', 'self', 'top', 'parent', 'undefined', 'NaN', 'Infinity'])
 const nativeFetchGlobals = new Set(['Headers', 'AbortController', 'AbortSignal'])
@@ -51,9 +51,17 @@ function bridgeEventSignals(window: DOMWindow) {
 }
 
 function resolveEnvironment(root: string, environment: string): string {
-  const require = createRequire(resolve(root, 'package.json'))
+  // The project first; then the runner's own install, which is where pnpm hoists DOM peers that
+  // Vitest finds (a project with no direct jsdom dependency still runs its jsdom files).
+  for (const from of [resolve(root, 'package.json'), import.meta.url]) {
+    try {
+      return pathToFileURL(createRequire(from).resolve(environment)).href
+    } catch (error) {
+      if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error
+    }
+  }
 
-  return pathToFileURL(require.resolve(environment)).href
+  return pathToFileURL(createRequire(resolve(root, 'package.json')).resolve(environment)).href
 }
 
 /** Imports the DOM library, preferring the cached bundle when already built. */
@@ -104,11 +112,11 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
     ? new dom.JSDOM('', {
         pretendToBeVisual: true,
         // Otherwise window.Object and other intrinsics refer to the persistent host realm.
-        ...(options.isolate === 'vm' ? { runScripts: 'outside-only' } : {}),
+        ...(options.vm ? { runScripts: 'outside-only' } : {}),
         ...config,
       }).window
     : new dom.Window(config)
-  const nativeFetch = options.vitestAlias && environment === 'jsdom'
+  const nativeFetch = options.vitestAlias
   const restoreEvents = nativeFetch ? bridgeEventSignals(window) : undefined
   const hostNow = Date.now
   const bridgeClock = environment === 'jsdom' && target !== globalThis

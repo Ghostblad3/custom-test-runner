@@ -1,5 +1,5 @@
 import { glob } from 'node:fs/promises'
-import { isAbsolute, resolve } from 'node:path'
+import { isAbsolute, relative, resolve } from 'node:path'
 import picomatch from 'picomatch'
 
 const defaultInclude = ['**/*.{test,spec}.{js,jsx,ts,tsx,mjs,mts,cjs,cts}']
@@ -11,25 +11,32 @@ export async function discoverTestFiles(
   include: string | string[] | undefined,
   extraExclude: string | string[] | undefined,
   filters: string[],
+  dir?: string,
 ): Promise<string[]> {
   const configuredExcludes =
     typeof extraExclude === 'string' ? [extraExclude] : extraExclude ?? []
   const exclude = picomatch([...defaultExclude, ...configuredExcludes], { dot: true })
+  // `dir` (Vitest's test.dir) limits the search; include, exclude and filters match project-root paths.
+  const base = dir ? resolve(root, dir) : root
   const files: string[] = []
 
   for await (const path of glob(include ?? defaultInclude, {
-    cwd: root,
-    exclude: (entry) =>
-      exclude(`${entry.replaceAll('\\', '/')}/`) || exclude(entry.replaceAll('\\', '/')),
+    cwd: base,
+    exclude: (entry) => {
+      const rel = relative(root, resolve(base, entry)).replaceAll('\\', '/')
+
+      return exclude(`${rel}/`) || exclude(rel)
+    },
   })) {
-    const normalized = path.replaceAll('\\', '/')
+    const full = resolve(base, path)
+    const normalized = relative(root, full).replaceAll('\\', '/')
 
     if (
       !exclude(normalized) &&
       (!filters.length ||
         filters.some((filter) => normalized.includes(filter.replaceAll('\\', '/'))))
     ) {
-      files.push(resolve(root, path))
+      files.push(full)
     }
   }
 

@@ -13,6 +13,10 @@ const matcherAliases = {
   toBeCalled: 'toHaveBeenCalled',
   toBeCalledTimes: 'toHaveBeenCalledTimes',
   toBeCalledWith: 'toHaveBeenCalledWith',
+  toBeLastCalledWith: 'toHaveBeenLastCalledWith',
+  toReturn: 'toHaveReturned',
+  toReturnTimes: 'toHaveReturnedTimes',
+  toReturnWith: 'toHaveReturnedWith',
 } as const
 
 type Methods<R extends void | Promise<void>> = Matchers<R> &

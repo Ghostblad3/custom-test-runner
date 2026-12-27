@@ -31,11 +31,11 @@ Run `pnpm exec custom-test-runner`. Pass a path substring to select files, `-t` 
 
 By default (`test.isolate: true`), every test file runs in a fresh worker, even with `--maxWorkers 1`. Set `test.isolate: false` to reuse a worker for successive files with the same environment. Files in a reused worker share globals, the DOM, and cached dependencies. Setup files still run once per test file, and hooks and test registrations are local to the file. With multiple workers, don't rely on any two files sharing state or on a particular scheduling order.
 
-**Experimental:** `test: { isolate: 'vm' }` reuses a worker for Node, jsdom or happy-dom files but creates a new VM global, runner, module registry and (for DOM environments) window per file. Failed files retire their worker. The CLI enables Node's experimental VM modules in these workers; Node may print an experimental warning.
+**Experimental:** `test: { isolate: false, vm: true }` runs every file of a worker in one shared VM context instead of on the worker's own globals. The context, its runner, module registry and (for DOM environments) window are created once per worker, so setup files and dependencies load once, as with plain `isolate: false`. Files still share globals, the DOM and loaded modules, so the cautions for `isolate: false` apply. `vm: true` with `isolate: true` is an error: a fresh worker per file already isolates files. The CLI enables Node's experimental VM modules in these workers; Node may print an experimental warning.
 
 Each VM worker reuses compiled scripts for identical Vite transforms, not evaluated exports. The cache holds up to 512 modules and 8,388,608 UTF-16 code units of source, evicting the least recently used scripts first. This limits retained source, not total V8 memory.
 
-Use `true` for the strongest isolation. VM contexts are not a sandbox: Node built-ins, process internals, and the jsdom library itself are shared. If `ssr.external` lists a `file://` URL or `.node` entry, VM mode defaults to fresh workers. To keep per-file VMs for compatible native dependencies such as Vite/Rolldown, opt in with `test: { isolate: 'vm', vmNative: true }`. Node loads native addons and synchronous `require()` of explicitly marked ESM in the worker realm, so those modules and their state can be shared across files. This is not a general fix for cross-realm APIs; use `isolate: true` if a dependency still fails. Avoid VM mode for tests that mutate shared objects, leave I/O running, or change installed dependencies. VM mode can reduce startup time but increase peak memory. Compare results and memory on your suite before adopting it.
+VM contexts are not a sandbox: Node built-ins, process internals, and the jsdom library itself are shared. If `ssr.external` lists a `file://` URL or `.node` entry, the runner falls back to the worker's own globals (plain `isolate: false`). To keep the VM context for compatible native dependencies such as Vite/Rolldown, opt in with `test: { isolate: false, vm: true, vmNative: true }`. Node loads native addons and synchronous `require()` of explicitly marked ESM in the worker realm. This is not a general fix for cross-realm APIs; drop `vm` if a dependency still fails. Compare results and memory on your suite before adopting it.
 
 Workers are created on demand within the `--maxWorkers` limit, without per-worker spares. Benchmark worker counts on your own suite: more workers can increase startup contention and memory use rather than improve runtime. Keep isolation enabled unless your suite supports shared state.
 
@@ -60,7 +60,7 @@ Supported test APIs include suites, hooks, `.each` array and table cases, `.for`
 
 Jest-style matchers are registered as Chai plugins. Assertions and conditional mocks share the runner's equality checks, and spies record calls locally. The snapshot engine uses `@vitest/pretty-format` for serialization. Neither the Jest nor the Vitest runner is required.
 
-Register per-test cleanup with `onTestFinished` from the test context or as an import. Callbacks run in reverse registration order after `afterEach`, even when the test fails. Set `test.clearMocks: true` to clear call history without changing mock implementations, or `test.restoreMocks: true` to restore active spies. `test(name, { retry: 1 }, callback)` reruns a failed test once, including its per-test hooks and cleanup.
+Register per-test cleanup with `onTestFinished` from the test context or as an import. Callbacks run in reverse registration order after `afterEach`, even when the test fails. Call history is cleared before each test attempt by default (`test.clearMocks`, default `true`, as in Vitest), without changing mock implementations. Set `test.clearMocks: false` to keep it. Set `test.restoreMocks: true` to restore active spies. `test(name, { retry: 1 }, callback)` reruns a failed test once, including its per-test hooks and cleanup.
 
 Use `vi.stubGlobal()` to replace a global in Node or a DOM environment and `vi.unstubAllGlobals()` to restore it. Fake timers start at the current time unless `now` is set. They leave `process.nextTick()` and `queueMicrotask()` native unless explicitly selected with `toFake`. Imports from `node:timers` and `node:timers/promises` stay native unless `fakeNodeBuiltins: true` is set.
 
@@ -86,6 +86,10 @@ node /path/to/custom-test-runner/dist/cli.js run \
 ```
 
 In the compatibility config, select the files and DOM environment and carry over any needed Vite plugins, aliases, and setup files. If using a config helper, import it from `custom-test-runner/config`. The runtime alias does not redirect `vitest/config`, other `vitest/*` subpaths, or TypeScript's type resolution, and does not add support for Vitest-only config options.
+
+### Test order
+
+`--sequence.shuffle` (or `test.sequence: { shuffle: true }`) runs the files in a random order and shuffles the tests and suites inside each file, like Vitest's `sequence.shuffle`. The run prints its seed. Pass `--sequence.seed N` to replay that exact order; the same seed and test set always give the same order. Use it to find tests that depend on running after another test.
 
 ### Module mocking
 
