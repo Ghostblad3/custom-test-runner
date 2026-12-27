@@ -1,0 +1,72 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Digital Brain Frontend API",
+    "version": "0.0.0",
+    "license": {
+      "name": "Proprietary - Eurobank Group"
+    },
+    "description": "Auto-generated from the frontend RTK Query endpoint definitions (the per-module \"...Api.ts\" files under the api folders of each slice) and their Zod response schemas. Do not edit by hand - run `pnpm openapi:gen`. Paths are relative to the gateway BASE_URL (see src/shared/api/baseQuery.ts)."
+  },
+  "servers": [
+    {
+      "url": "/api",
+      "description": "Gateway API root (BASE_URL is environment-specific; see public/config.js)"
+    }
+  ],
+  "security": [
+    {
+      "cookieAuth": []
+    }
+  ],
+  "tags": [],
+  "paths": {},
+  "components": {
+    "securitySchemes": {
+      "cookieAuth": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "session"
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Error (RFC 7807 problem+json)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDetails"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "ProblemDetails": {
+        "type": "object",
+        "description": "RFC 7807 problem+json error payload.",
+        "properties": {
+          "type": {
+            "type": "string",
+            "format": "uri"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "instance": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

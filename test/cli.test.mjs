@@ -174,7 +174,7 @@ test('only skips Vite transforms for file URLs explicitly listed in ssr.external
     'package.json': '{"type":"module"}',
     'custom-test-runner.config.ts': `
       export default {
-        test: { isolate: process.env.TEST_VM ? 'vm' : true },
+        test: process.env.TEST_VM ? { isolate: false, vm: true } : { isolate: true },
         ssr: { external: [new URL('./generated.js', import.meta.url).href] },
         plugins: [{
           name: 'replace-fixture',
@@ -203,12 +203,12 @@ test('only skips Vite transforms for file URLs explicitly listed in ssr.external
   assert.match((await runWithEnv({ TEST_VM: '1' })).stdout, /1 passed, 0 failed/)
 })
 
-test('allows native Vite dependencies without falling back from per-file VM isolation', async (t) => {
+test('allows native Vite dependencies without falling back from the shared VM context', async (t) => {
   const { run } = await fixture(t, {
     'package.json': '{"type":"module"}',
     'custom-test-runner.config.ts': `
       export default {
-        test: { isolate: 'vm', vmNative: true },
+        test: { isolate: false, vm: true, vmNative: true },
         ssr: { external: [new URL('./generated.mjs', import.meta.url).href] },
       }
     `,
@@ -232,18 +232,43 @@ test('allows native Vite dependencies without falling back from per-file VM isol
         globalThis.__vmNativeFile = true
       })
     `,
-    'b.test.ts': `
-      import { createRequire } from 'node:module'
+  })
+
+  assert.match((await run('--maxWorkers', '1')).stdout, /1 passed, 0 failed/)
+})
+
+test('runs every file of a worker in one shared VM context with isolate false and vm true', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { test: { isolate: false, vm: true } }`,
+    'a.test.ts': `
+      import { runInThisContext } from 'node:vm'
       import { expect, test } from 'custom-test-runner'
-      test('reuses the worker but not the VM or its loader hooks', () => {
-        expect(process.__vmNativeWorker).toBe(true)
-        expect(globalThis.__vmNativeFile).toBeUndefined()
-        expect(createRequire(import.meta.url).extensions['.cjs']).toBeUndefined()
+      test('runs outside the worker global and leaves state behind', () => {
+        expect(runInThisContext('globalThis')).not.toBe(globalThis)
+        globalThis.__sharedAcrossFiles = 1
+      })
+    `,
+    'b.test.ts': `
+      import { runInThisContext } from 'node:vm'
+      import { expect, test } from 'custom-test-runner'
+      test('sees the state of the previous file in the same context', () => {
+        expect(runInThisContext('globalThis')).not.toBe(globalThis)
+        expect(globalThis.__sharedAcrossFiles).toBe(1)
+        expect(runInThisContext('globalThis.__sharedAcrossFiles')).toBeUndefined()
       })
     `,
   })
 
   assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
+})
+
+test('rejects vm with isolate true', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { test: { isolate: true, vm: true } }`,
+    'a.test.ts': `import { test } from 'custom-test-runner'\ntest('a', () => {})`,
+  })
+
+  await assert.rejects(run(), /vm requires isolate: false/)
 })
 
 test('collects nested asynchronous suites after the test module initializes', async (t) => {
@@ -361,6 +386,69 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
   }
 })
 
+test('re-evaluates modules evicted after a mocking file in a reused worker', async (t) => {
+  const { run } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { test: { isolate: false } }`,
+    'dep.ts': `
+      export const state = { reads: 0 }
+      export function read() { return ++state.reads }
+    `,
+    'other.ts': `export const value = 'real'`,
+    'a.test.ts': `
+      import { expect, test, vi } from 'custom-test-runner'
+      vi.mock('./other', () => ({ value: 'mock' }))
+      import { read } from './dep'
+      import { value } from './other'
+      test('mocks a module and uses the dependency', () => {
+        expect(value).toBe('mock')
+        expect(read()).toBe(1)
+        expect(read()).toBe(2)
+      })
+    `,
+    'b.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      import { read } from './dep'
+      import { value } from './other'
+      test('gets a fresh dependency and the real module again', () => {
+        expect(value).toBe('real')
+        expect(read()).toBe(1)
+      })
+    `,
+  })
+
+  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
+})
+
+test('prefetches imports ahead of a worker and keeps one module instance per worker', async (t) => {
+  const { runWithEnv } = await fixture(t, {
+    'custom-test-runner.config.ts': `export default { test: { isolate: false } }`,
+    'leaf.ts': `export const state = { count: 0 }`,
+    'shared.ts': `
+      import { state } from './leaf'
+      export function bump() { return ++state.count }
+    `,
+    'a.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      import { bump } from './shared'
+      test('first file bumps the shared leaf', () => { expect(bump()).toBe(1) })
+    `,
+    'b.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      import { bump } from './shared'
+      import { state } from './leaf'
+      test('second file sees the same leaf instance', () => {
+        expect(bump()).toBe(2)
+        expect(state.count).toBe(2)
+      })
+    `,
+  })
+  const { stdout, stderr } = await runWithEnv({ CTR_WORKER_STATS: '1' }, '--maxWorkers', '1')
+
+  assert.match(stdout, /2 passed, 0 failed/)
+  const stats = JSON.parse(stderr.match(/\[ctr-worker-stats\] (.*)/)[1])
+  assert.ok(stats.prefetched > 0, 'the parent should prefetch imports ahead of the worker')
+})
+
 test('shares the environment and dependency cache only with test.isolate disabled', async (t) => {
   const { runWithEnv } = await fixture(t, {
     'shared.config.ts': `export default {
@@ -452,142 +540,6 @@ test('VM compilation evicts cold modules before recently reused ones', (t) => {
     assert.equal(script('hot'), hot)
   }
   assert.notEqual(script('cold'), cold)
-})
-
-test('VM isolation reuses the thread but not the file runtime or dependency graph', async (t) => {
-  const source = `
-    import { threadId } from 'node:worker_threads'
-    import { setFlagsFromString } from 'node:v8'
-    import { TextEncoder as UtilEncoder } from 'node:util'
-    import { test, expect, vi } from 'custom-test-runner'
-    import { state } from './state'
-    const { default: native } = await import(new URL('./native.mjs', import.meta.url).href)
-    import common from './node_modules/vm-dep/common.cjs'
-    test('isolated state', async () => {
-      console.log('VM thread ' + threadId)
-      expect(globalThis.hooks).toBe(1)
-      expect(globalThis.marker).toBeUndefined()
-      expect(Object.prototype.marker).toBeUndefined()
-      expect(process.env.VM_MARKER).toBeUndefined()
-      expect(process.listenerCount('vm-marker')).toBe(0)
-      expect(document.body.textContent).toBe('')
-      expect(HTMLElement.prototype.marker).toBeUndefined()
-      expect(vi.isFakeTimers()).toBe(false)
-      expect(new TextEncoder().encode('abc')).toBeInstanceOf(Uint8Array)
-      expect(new UtilEncoder().encode('abc')).toBeInstanceOf(Uint8Array)
-      expect(structuredClone(new TypeError('bad input'))).toBeInstanceOf(TypeError)
-      expect([state.value++, native.value++, common.value++]).toEqual([0, 0, 0])
-      expect((await common.load()).default).toBe(native)
-      expect((await import('./other')).value).toBe('real')
-      vi.doMock('./other', () => ({ value: 'mock' }))
-      expect((await import('./other')).value).toBe('mock')
-      expect(import.meta.url.split('/').pop()).toMatchSnapshot()
-      Object.defineProperty(globalThis, 'marker', { value: true })
-      Object.defineProperty(Object.prototype, 'marker', { value: true })
-      process.env.VM_MARKER = 'dirty'
-      process.on('vm-marker', () => {})
-      HTMLElement.prototype.marker = true
-      document.body.textContent = 'dirty'
-      vi.useFakeTimers({ now: 1000 })
-      const start = new Event('start')
-      vi.advanceTimersByTime(250)
-      expect(new Event('end').timeStamp - start.timeStamp).toBe(250)
-      setFlagsFromString('--allow-natives-syntax')
-    })
-  `
-  const { run, cwd } = await fixture(t, {
-    'custom-test-runner.config.ts': `export default { test: {
-      isolate: 'vm', environment: 'jsdom', setupFiles: ['./setup.ts'], vitestAlias: true,
-    } }`,
-    'setup.ts': `import { beforeEach } from 'custom-test-runner'
-      beforeEach(() => { globalThis.hooks = (globalThis.hooks ?? 0) + 1 })`,
-    'state.ts': 'export const state = { value: 0 }',
-    'native.mjs': `export { default } from './child.mjs'`,
-    'child.mjs': 'export default { value: 0 }',
-    'node_modules/vm-dep/common.cjs': `module.exports = require('./child.cjs')
-      module.exports.load = () => import('../../native.mjs')`,
-    'node_modules/vm-dep/child.cjs': 'module.exports = { value: 0 }',
-    'other.ts': `export const value = 'real'`,
-    'a.test.ts': source,
-    'b.test.ts': source,
-  })
-  const { stdout } = await run('--maxWorkers', '1', '-u')
-  assert.match(stdout, /2 passed, 0 failed/)
-  const threads = [...stdout.matchAll(/VM thread (\d+)/g)].map(match => match[1])
-  assert.equal(threads.length, 2)
-  assert.equal(threads[0], threads[1])
-  for (const file of ['a.test.ts', 'b.test.ts']) {
-    assert.ok((await readFile(join(cwd, '__snapshots__', `${file}.snap`), 'utf8')).includes(file))
-  }
-  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
-})
-
-test('happy-dom VM files reuse the compiled bundle but not DOM prototypes or storage', async (t) => {
-  const source = `
-    // @vitest-environment happy-dom
-    import { threadId } from 'node:worker_threads'
-    import { expect, test } from 'custom-test-runner'
-    test('window on thread ' + threadId, () => {
-      expect(location.href).toBe('https://example.org/')
-      expect(document.body.textContent).toBe('')
-      expect(localStorage.getItem('marker')).toBeNull()
-      const constructors = [HTMLElement, Element, Node, Event, Document]
-      for (const ctor of constructors) expect(ctor.prototype.marker).toBeUndefined()
-      for (const ctor of constructors) {
-        Object.defineProperty(ctor.prototype, 'marker', { value: true })
-      }
-      document.body.textContent = 'dirty'
-      localStorage.setItem('marker', 'dirty')
-    })
-  `
-  const { cwd, runWithEnv } = await fixture(t, {
-    'custom-test-runner.config.ts': `export default { test: {
-      isolate: 'vm', environmentOptions: { 'happy-dom': { url: 'https://example.org/' } },
-    } }`,
-    'track.mjs': `
-      import fs from 'node:fs'
-      import { syncBuiltinESMExports } from 'node:module'
-      import { isMainThread } from 'node:worker_threads'
-      if (!isMainThread) {
-        const read = fs.readFileSync
-        fs.readFileSync = (path, ...args) => {
-          if (/happy-dom-[a-f0-9]+\\.cjs$/.test(String(path))) console.log('read happy-dom bundle')
-          return read(path, ...args)
-        }
-        syncBuiltinESMExports()
-      }
-    `,
-    'a.test.ts': source,
-    'b.test.ts': source,
-  })
-  const { stdout } = await runWithEnv({
-    TMPDIR: cwd,
-    NODE_OPTIONS: `--import=${JSON.stringify(join(cwd, 'track.mjs'))}`,
-  }, '--maxWorkers', '1')
-  assert.match(stdout, /2 passed, 0 failed/)
-  const threads = [...stdout.matchAll(/window on thread (\d+)/g)].map(match => match[1])
-  assert.equal(threads.length, 2)
-  assert.equal(threads[0], threads[1])
-  assert.equal(stdout.match(/read happy-dom bundle/g)?.length, 1)
-})
-
-test('VM workers cancel real timers before the next Node file', async (t) => {
-  const { run } = await fixture(t, {
-    'custom-test-runner.config.ts': `export default { test: { isolate: 'vm', globals: true } }`,
-    'a.test.ts': `
-      import { setInterval } from 'node:timers'
-      test('schedules work', () => {
-        setInterval(() => { process.env.VM_LATE_TIMER = 'fired' }, 5)
-      })
-    `,
-    'b.test.ts': `
-      test('no late work', async () => {
-        await new Promise(resolve => setTimeout(resolve, 40))
-        expect(process.env.VM_LATE_TIMER).toBeUndefined()
-      })
-    `,
-  })
-  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
 })
 
 test('spies on live re-exports and restores them before the next test', async (t) => {
@@ -761,7 +713,7 @@ test('renders React with both isolated DOM environments and a Vite alias', async
       import { defineConfig } from 'custom-test-runner/config'
       export default defineConfig({
         resolve: { alias: { '#counter': fileURLToPath(new URL('./counter.tsx', import.meta.url)) } },
-        test: { environment: 'jsdom', isolate: process.env.TEST_VM ? 'vm' : true },
+        test: { environment: 'jsdom', ...(process.env.TEST_VM ? { isolate: false, vm: true } : { isolate: true }) },
       })
     `,
     'counter.tsx': `
@@ -930,7 +882,7 @@ test('discovers manual mocks beside local modules and at the project root for pa
 
 test('intercepts direct and transitive CommonJS requires and supports unmocking', async (t) => {
   const { run } = await fixture(t, {
-    'vm.config.ts': `export default { test: { isolate: 'vm' } }`,
+    'vm.config.ts': `export default { test: { isolate: false, vm: true } }`,
     'target.cjs': `module.exports = { value: 'actual' }`,
     'consumer.cjs': `module.exports = () => require('./target.cjs').value`,
     'eager.cjs': `module.exports = require('./target.cjs')`,
@@ -1283,4 +1235,20 @@ test('honors conditional suites and tests alongside compatibility spy matchers',
   const { stdout, stderr } = await run()
   assert.equal(stderr, '')
   assert.match(stdout, /1 passed, 0 failed, 2 skipped/)
+})
+
+test('sequence.shuffle replays the same order for the same seed and changes it for another', async (t) => {
+  const tests = Array.from({ length: 12 }, (_, i) => `  test('case ${i}', () => {})`).join('\n')
+  const { run } = await fixture(t, {
+    'a.test.ts': `import { test } from 'custom-test-runner'\n${tests}\n`,
+    'b.test.ts': `import { test } from 'custom-test-runner'\n${tests}\n`,
+  })
+  const order = async (...args) => {
+    const { stdout } = await run('--sequence.shuffle', ...args)
+    return stdout.split('\n').filter((line) => line.startsWith('passed '))
+  }
+  const first = await order('--sequence.seed', '42')
+  assert.equal(first.length, 24)
+  assert.deepEqual(await order('--sequence.seed', '42'), first)
+  assert.notDeepEqual(await order('--sequence.seed', '7'), first)
 })

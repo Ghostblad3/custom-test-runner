@@ -22,9 +22,16 @@ export interface PrewarmedWorker {
 export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
   const cache = getCompileCacheDir()
 
+  // Externals are loaded by Node's own resolver, which only offers the `development` export condition when asked.
+  // Vitest runs in development mode, so packages such as @emotion/sheet must get their development builds too.
+  // Without it, emotion picks its production build, which writes CSS with insertRule and leaves style text empty.
+  const execArgv = [...process.execArgv]
+  if (process.env.NODE_ENV !== 'production') execArgv.push('--conditions=development')
+  if (vm) execArgv.push('--experimental-vm-modules', '--experimental-import-meta-resolve')
+
   return new ThreadWorker(new URL('../worker.js', import.meta.url), {
     workerData: prewarm,
-    execArgv: vm ? [...process.execArgv, '--experimental-vm-modules', '--experimental-import-meta-resolve'] : undefined,
+    execArgv,
     env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,
   })
 }

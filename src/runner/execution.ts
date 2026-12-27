@@ -7,6 +7,9 @@ import { fullName, lineage } from './names.js'
 import type { AssertionContext, Entry, Hook, Suite, Task, TestContext, TestResult } from './types.js'
 import { errorText, within } from './utils.js'
 import { onTestFinished } from './suite-api.js'
+import { createRandom, shuffleInPlace } from '../shuffle.js'
+
+const realSetImmediate = globalThis.setImmediate
 
 interface RunOptions {
   name?: string
@@ -14,6 +17,7 @@ interface RunOptions {
   hookTimeout: number
   restoreMocks: boolean
   clearMocks: boolean
+  shuffle?: number
 }
 
 /** Evaluates deferred suite callbacks so async suite registration is complete. */
@@ -35,6 +39,13 @@ async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
 
     if (entry.kind === 'suite') await collectSuites(entry, hookTimeout)
   }
+}
+
+/** Shuffles the children of every suite (not the hooks) with one seeded generator, so a seed replays the same order. */
+function shuffleSuites(suite: Suite, random: () => number): void {
+  shuffleInPlace(suite.children, random)
+
+  for (const entry of suite.children) if (entry.kind === 'suite') shuffleSuites(entry, random)
 }
 
 /** Flattens nested suite trees while retaining each test's parent chain. */
@@ -163,6 +174,9 @@ async function runTest(
       }
 
       errors.push(...scope.softErrors, ...assertionErrors())
+      // Let async work this test started (for example a save chain that outlives its assertions) settle
+      // before the next test begins, as Vitest's inter-test scheduling allows.
+      await new Promise<void>((resolve) => realSetImmediate(resolve))
     })
 
     if (!errors.length) break
@@ -233,6 +247,8 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   const root = collect()
 
   await collectSuites(root, options.hookTimeout)
+
+  if (options.shuffle !== undefined) shuffleSuites(root, createRandom(options.shuffle))
 
   const cases = collectTasks(root)
   const disposition = createDisposition(cases, options.name)

@@ -14,6 +14,8 @@ export function createViteOverrides(
     mode: 'test',
     configFile: false,
     appType: 'custom',
+    // Vitest serves tests from '/' whatever the app's base, so import.meta.env.BASE_URL is '/' in tests.
+    base: '/',
     server: { middlewareMode: true, hmr: false, watch: null, ws: false },
     optimizeDeps: { noDiscovery: true, include: [] },
     ssr: { noExternal },

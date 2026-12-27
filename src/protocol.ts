@@ -12,10 +12,14 @@ export interface WorkerOptions {
   restoreMocks: boolean
   clearMocks: boolean
   vitestAlias: boolean
-  isolate: boolean | 'vm'
+  isolate: boolean
   vmNative?: boolean
+  /** Files run inside one VM context shared by the worker (`isolate: false`, `vm: true`). */
+  vm: boolean
   update: boolean
   name?: string
+  /** Seed for shuffling test order within each file (`sequence.shuffle`); undefined keeps declaration order. */
+  shuffle?: number
   testTimeout: number
   hookTimeout: number
 }
@@ -43,7 +47,17 @@ export type Response =
 
 export type WorkerCommand = { kind: 'run'; file: string } | { kind: 'close' }
 export type InitMessage = { kind: 'init'; options: WorkerOptions }
-export type ParentMessage = Response | WorkerCommand | InitMessage
+/**
+ * Results the parent computed ahead for a module's direct imports, sent with cached: false. Keyed by absolute URL only,
+ * so a worker can use one for any importer. The worker uses an entry only for a fetch that asks for uncached code.
+ */
+export type PrefetchMessage = {
+  kind: 'prefetch'
+  entries: [string, FetchResult | string][]
+  /** Resolved ids for a module's import specifiers, by resolveKey(id, importer). Unresolvable ids are not sent. */
+  resolutions: [string, string][]
+}
+export type ParentMessage = Response | WorkerCommand | InitMessage | PrefetchMessage
 
 /** Data a worker may receive at spawn time, before its options are known. */
 export interface WorkerPrewarm {

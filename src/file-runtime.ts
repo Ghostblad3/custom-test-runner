@@ -20,6 +20,7 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
   process.on('unhandledRejection', rejection)
   process.on('uncaughtException', exception)
 
+  runner.begin()
   try {
     await configureSnapshots(file, options.update, options.vitestAlias)
     const results = await withCollection(async () => {
@@ -52,7 +53,7 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
     process.off('uncaughtException', exception)
     api.vi.useRealTimers()
 
-    if (options.isolate === 'vm') api.vi.restoreAllMocks()
+    if (options.isolate === false) runner.end()
   }
 }
 
@@ -70,7 +71,7 @@ export async function createRuntime(
 
     runner = modules
 
-    if (options.vitestAlias && options.isolate !== 'vm') {
+    if (options.vitestAlias && !options.vm) {
       alias = registerHooks({
         resolve(specifier, context, nextResolve) {
           // Dependencies externalized by Vite are loaded directly by Node.

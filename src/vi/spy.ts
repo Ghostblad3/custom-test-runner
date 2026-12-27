@@ -90,7 +90,8 @@ export function fn(implementation?: FunctionLike): FunctionLike {
   function refresh() {
     if (version !== generation) {
       version = generation
-      current = undefined
+      // As in Vitest 3+, a reset returns to the implementation given to vi.fn(), not to nothing.
+      current = implementation
       queue = []
       name = 'jest.fn()'
     }

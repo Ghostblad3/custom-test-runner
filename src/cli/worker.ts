@@ -2,14 +2,33 @@ import type { DevEnvironment } from 'vite'
 import type { FetchResult } from 'vite/module-runner'
 import type { Response, WorkerCommand, WorkerCompletion, WorkerMessage, WorkerOptions } from '../protocol.js'
 import type { PrewarmedWorker } from './prewarm.js'
+import { isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { spawnWorker } from './prewarm.js'
 import { errorText } from './config.js'
+import { resolveKey } from '../resolve-key.js'
 
 const runtimeUrl = new URL('../index.js', import.meta.url)
 const runtimePath = fileURLToPath(runtimeUrl).replaceAll('\\', '/')
+
+// Ids that fetchModule rejects but the plugin pipeline resolves, mapped to the id to fetch instead.
+// Scoped to one environment, so the cache lives exactly as long as that Vite server (one run).
+const fallbackIds = new WeakMap<DevEnvironment, Map<string, string>>()
+const dropInlineMaps = process.env.CTR_DROP_INLINE_MAPS === '1'
+const prefetchBudget = 256
+// Import specifiers as Vite's SSR transform writes them: __vite_ssr_import__("id") and __vite_ssr_dynamic_import__("id").
+const importSpecifier = /__vite_ssr_(?:dynamic_)?import__\("([^"\\]+)"/g
+// Plugin resolve results per environment and importer+id (undefined = unresolvable). Lives for one run.
+// Stores the promise, not the result: workers start together and ask for the same ids while the first lookup is in flight.
+const resolvedIds = new WeakMap<DevEnvironment, Map<string, Promise<string | undefined>>>()
+
+// Set CTR_WORKER_STATS=1 to print parent-side relay counters when the process exits.
+const stats = process.env.CTR_WORKER_STATS
+  ? { fetches: 0, fetchBytes: 0, inlineMapBytes: 0, fallbacks: 0, fallbackCacheHits: 0, fallbackMs: 0, postCount: 0, postMs: 0, resolves: 0, resolveHits: 0, fetchMsgs: 0, externalized: 0, resolveMs: 0, prefetched: 0, resolveMsgs: 0 }
+  : undefined
+if (stats) process.once('exit', () => console.error(`[ctr-worker-stats] ${JSON.stringify(stats)}`))
 
 /** Creates a worker that runs test files and relays Vite module requests to the parent. */
 export function createFileWorker(
@@ -19,7 +38,7 @@ export function createFileWorker(
   prewarmed?: PrewarmedWorker,
 ) {
   const external = environment.config.resolve.external
-  const worker = options.isolate === 'vm' ? spawnWorker(undefined, true) : prewarmed?.take() ?? spawnWorker()
+  const worker = options.vm ? spawnWorker(undefined, true) : prewarmed?.take() ?? spawnWorker()
   let pending: { resolve(value: WorkerCompletion): void; reject(error: Error): void } | undefined
   let failure: Error | undefined
   let closed = false
@@ -40,6 +59,129 @@ export function createFileWorker(
     })
   }
 
+  // URLs this worker has been sent or has asked for. The worker keeps every result it receives, so each URL goes out once.
+  const sent = new Set<string>()
+  const sentResolutions = new Set<string>()
+
+  // Prepares one fetch result for the worker: externalizes the runtime and CommonJS files, and hoists mock calls.
+  function relay(value: FetchResult): FetchResult {
+    if ('file' in value && value.file?.replaceAll('\\', '/') === runtimePath) return { externalize: runtimeUrl.href, type: 'module' }
+    if ('file' in value && value.file && /\.(?:cjs|cts)$/.test(value.file)) return { externalize: pathToFileURL(value.file).href, type: 'commonjs' }
+    if (!('code' in value) || value.code == null) return value
+
+    let result = value
+    const code = rewriteHoists(value.code, value.id)
+
+    if (code !== value.code) result = { ...value, code }
+    // EXPERIMENT (CTR_DROP_INLINE_MAPS=1): strip the inline source map from the relayed code.
+    if (dropInlineMaps) {
+      const mapStart = result.code.lastIndexOf('//# sourceMappingURL=data:')
+      if (mapStart >= 0) result = { ...result, code: result.code.slice(0, mapStart) }
+    }
+    if (stats) {
+      stats.fetches++
+      stats.fetchBytes += result.code.length
+      const mapStart = result.code.lastIndexOf('//# sourceMappingURL=data:')
+      if (mapStart >= 0) stats.inlineMapBytes += result.code.length - mapStart
+    }
+
+    return result
+  }
+
+  // Plugin resolve results per importer+id (undefined = unresolvable), shared by resolve requests and the prefetch.
+  // Stores the promise, so lookups that are in flight are shared too.
+  function resolveLookup(id: string, importer: string | undefined): Promise<string | undefined> {
+    const key = resolveKey(id, importer)
+    let resolvedMap = resolvedIds.get(environment)
+
+    if (!resolvedMap) resolvedIds.set(environment, (resolvedMap = new Map()))
+    const known = resolvedMap.get(key)
+
+    if (known) {
+      if (stats) stats.resolveHits++
+
+      return known
+    }
+    const started = stats ? performance.now() : 0
+    const lookup = environment.pluginContainer.resolveId(id, importer).then((resolved) => {
+      if (stats) {
+        stats.resolves++
+        stats.resolveMs += performance.now() - started
+      }
+
+      return resolved?.id
+    })
+
+    // A failed lookup is not cached, so the next request retries it.
+    lookup.catch(() => resolvedMap.delete(key))
+    resolvedMap.set(key, lookup)
+
+    return lookup
+  }
+
+  // Walks the import graph below a module the worker has just received, one level at a time, and posts each level as soon
+  // as it is ready. The worker then answers its next requests from memory. Runs after the reply, never delays it, and only
+  // asks for uncached code: a cache marker would not be correct here. Each URL and specifier goes to a worker once.
+  async function prefetchImports(options: unknown, root: FetchResult): Promise<void> {
+    const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: string | null }> => 'code' in value && value.code != null && !!value.id
+    let frontier: FetchResult[] = [root]
+    let budget = prefetchBudget
+
+    while (frontier.length && budget > 0 && !closed && !failure) {
+      const resolving: Promise<[string, string] | undefined>[] = []
+      const urls: [string, string][] = []
+
+      for (const parent of frontier) {
+        if (!hasCode(parent)) continue
+        const importer = parent.file || parent.id
+
+        for (const id of new Set([...parent.code.matchAll(importSpecifier)].map((match) => match[1]))) {
+          const key = resolveKey(id, importer)
+
+          if (sentResolutions.has(key)) continue
+          sentResolutions.add(key)
+          resolving.push(resolveLookup(id, importer).then(
+            (resolved) => (resolved === undefined ? undefined : [key, resolved]),
+            () => {
+              sentResolutions.delete(key)
+
+              return undefined
+            },
+          ))
+        }
+
+        const node = environment.moduleGraph.getModuleById(parent.id)
+
+        if (!node) continue
+        for (const child of node.importedModules) {
+          if (urls.length >= budget) break
+          if (!child.url.startsWith('/') || sent.has(child.url)) continue
+          sent.add(child.url)
+          urls.push([child.url, parent.id])
+        }
+      }
+      budget -= urls.length
+
+      const fetched = await Promise.all(urls.map(([url, importer]) =>
+        environment.fetchModule(url, importer, { ...(options as object), cached: false }).then(
+          (value): [string, FetchResult] | undefined => [url, relay(value)],
+          () => {
+            sent.delete(url)
+
+            return undefined
+          },
+        ),
+      ))
+      const entries = fetched.filter((entry): entry is [string, FetchResult] => entry !== undefined)
+      const resolutions = (await Promise.all(resolving)).filter((entry): entry is [string, string] => entry !== undefined)
+
+      frontier = entries.map(([, value]) => value).filter(hasCode)
+      if ((!entries.length && !resolutions.length) || closed || failure) continue
+      if (stats) stats.prefetched += entries.length + resolutions.length
+      worker.postMessage({ kind: 'prefetch', entries, resolutions })
+    }
+  }
+
   worker.on('message', async (message: WorkerMessage) => {
     if (message.kind === 'error') {
       fail(new Error(message.error))
@@ -57,11 +199,14 @@ export function createFileWorker(
     }
 
     let response: Response
+    let prefetchFrom: { options: unknown; value: FetchResult } | undefined
 
     try {
       let value: FetchResult | string | undefined
 
       if (message.kind === 'fetch') {
+        if (stats) stats.fetchMsgs++
+        if (message.id.startsWith('/')) sent.add(message.id)
         if (message.id === 'custom-test-runner' || (options.vitestAlias && message.id === 'vitest')) {
           value = { externalize: runtimeUrl.href, type: 'module' }
         } else if (message.id.startsWith('file://') && (
@@ -71,19 +216,45 @@ export function createFileWorker(
           // Explicit native entry points do not need an SSR transform.
           value = { externalize: message.id, type: 'module' }
         } else {
-          value = await environment.fetchModule(message.id, message.importer, message.options)
-        }
-        if ('file' in value && value.file?.replaceAll('\\', '/') === runtimePath) {
-          value = { externalize: runtimeUrl.href, type: 'module' }
-        } else if ('file' in value && value.file && /\.(?:cjs|cts)$/.test(value.file)) {
-          value = { externalize: pathToFileURL(value.file).href, type: 'commonjs' }
-        } else if ('code' in value && value.code != null) {
-          const code = rewriteHoists(value.code, value.id)
+          const key = `${message.importer ?? ''}\0${message.id}`
+          let known = fallbackIds.get(environment)
 
-          if (code !== value.code) value = { ...value, code }
+          if (!known) fallbackIds.set(environment, (known = new Map()))
+          const cachedId = known.get(key)
+
+          if (cachedId !== undefined) {
+            // Skip the fetch that is known to fail for this importer and id.
+            if (stats) stats.fallbackCacheHits++
+            value = await environment.fetchModule(cachedId, message.importer, message.options)
+          } else {
+            try {
+              value = await environment.fetchModule(message.id, message.importer, message.options)
+            } catch (error) {
+              const started = stats ? performance.now() : 0
+              // Vite's fetchModule resolves bare specifiers with plain Node resolution and skips
+              // plugins. A plugin-resolved id (a deep lucide-react icon path, a tsconfig/alias path,
+              // or a virtual id such as `lucide:x`) is fetched by its resolved form instead.
+              const resolved = /^(\.{1,2}\/|\/|file:|\0|[a-zA-Z]:[\\/])/.test(message.id)
+                ? undefined
+                : await environment.pluginContainer.resolveId(message.id, message.importer)
+              if (!resolved?.id || resolved.id === message.id) throw error
+              // Vite treats `/@id/...` as a plugin id, so virtual ids (including \0 ones) are fetched in that form.
+              const fetchId = isAbsolute(resolved.id) ? resolved.id : `/@id/${resolved.id.replaceAll('\0', '__x00__')}`
+              known.set(key, fetchId)
+              if (stats) {
+                stats.fallbacks++
+                stats.fallbackMs += performance.now() - started
+              }
+              value = await environment.fetchModule(fetchId, message.importer, message.options)
+            }
+          }
         }
+        if (stats && 'externalize' in value) stats.externalized++
+        value = relay(value)
+        prefetchFrom = { options: message.options, value }
       } else {
-        value = (await environment.pluginContainer.resolveId(message.id, message.importer))?.id
+        if (stats) stats.resolveMsgs++
+        value = await resolveLookup(message.id, message.importer)
       }
       if (value === undefined && message.kind === 'resolve') {
         throw new Error(`Cannot resolve "${message.id}" from "${message.importer}"`)
@@ -95,7 +266,16 @@ export function createFileWorker(
       response = { kind: 'response', sequence: message.sequence, error: errorText(error) }
     }
 
-    if (!closed && !failure) worker.postMessage(response)
+    if (!closed && !failure) {
+      const started = stats ? performance.now() : 0
+
+      worker.postMessage(response)
+      if (prefetchFrom) void prefetchImports(prefetchFrom.options, prefetchFrom.value).catch(() => {})
+      if (stats) {
+        stats.postCount++
+        stats.postMs += performance.now() - started
+      }
+    }
   })
   worker.postMessage({ kind: 'init', options })
   worker.on('error', fail)

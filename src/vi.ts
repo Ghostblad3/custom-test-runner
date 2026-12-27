@@ -70,13 +70,33 @@ function specifier(input: ModuleTarget<unknown>): string {
   throw new TypeError('Module mocking requires a string or a transformable import() expression')
 }
 
+const absoluteFile = /^(?:file:\/\/|\/|[A-Za-z]:[\\/])/
+
 function callerUrl() {
-  const lines = new Error().stack?.split('\n') ?? []
+  // Read structured call sites instead of formatting a string. Formatting maps every frame through the source map and
+  // runs the module runner's call-site wrapper, which was most of the cost. The caller is almost always within the
+  // first few frames, so the stack is kept short.
+  const { stackTraceLimit, prepareStackTrace } = Error
 
-  for (let i = 1, n = lines.length; i < n; i++) {
-    const match = lines[i].match(/(?:\(|at )((?:file:\/\/|\/|[A-Za-z]:[\\/]).+?):\d+:\d+\)?$/)
+  try {
+    Error.prepareStackTrace = (_error, sites) => sites
 
-    if (match && match[1] !== import.meta.url && match[1] !== import.meta.filename) return match[1]
+    for (const limit of [2, stackTraceLimit]) {
+      Error.stackTraceLimit = limit
+
+      const holder: { stack?: NodeJS.CallSite[] } = {}
+      Error.captureStackTrace(holder, callerUrl)
+
+      for (const site of holder.stack ?? []) {
+        // Transformed modules report their path as the script name; getFileName() is null for them.
+        const file = site.getScriptNameOrSourceURL() ?? site.getFileName()
+
+        if (file && absoluteFile.test(file) && file !== import.meta.url && file !== import.meta.filename) return file
+      }
+    }
+  } finally {
+    Error.stackTraceLimit = stackTraceLimit
+    Error.prepareStackTrace = prepareStackTrace
   }
 
   throw new Error('Could not determine which module called vi')
