@@ -134,7 +134,7 @@ function customArgs(suite: Workload, runner: Runner) {
   return suite.custom.with(index + 1, suite.vmConfig)
 }
 
-async function sample(suite: Workload, runner: Runner, index: number, workers: number, temp: string): Promise<Sample> {
+async function sample(suite: Workload, runner: Runner, index: number, workers: number, temp: string, cacheDir: string): Promise<Sample> {
   const prefix = resolve(temp, `${suite.id}-${runner}-${index}`)
   const log = `${prefix}.log`
   const report = `${prefix}.json`
@@ -157,7 +157,7 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
           ...process.env,
           ...suite.env,
           CI: 'true', NO_COLOR: '1', LC_ALL: 'C',
-          NODE_COMPILE_CACHE: `${prefix}.cache`,
+          NODE_COMPILE_CACHE: cacheDir,
           NODE_OPTIONS: '',
         },
       })
@@ -234,13 +234,13 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
     `${samples} sample(s) per runner, max ${workers} workers; runners and workloads never overlap.`,
     'Vitest runs each checkout with its original config and default pool. The custom runner runs in two modes: `workers` uses its default isolation (`test.isolate: true`, a fresh worker per file), and `vm` uses `test.isolate: \'vm\'` and `vmNative: true` through a generated config wrapper around each suite’s config.',
     'DOM: each suite’s environment comes from its upstream config. `jsdom` rows report the jsdom version installed in that checkout; `none` rows run in Node without a DOM.',
-    'Baseline uses each checkout’s installed Vitest. Runner order rotates across samples; each invocation gets a fresh Node compile-cache directory. OS caches are not cleared.',
+    'Baseline uses each checkout’s installed Vitest. Runner order rotates across samples. Each runner and workload shares one Node compile-cache directory, filled by an untimed warm-up run before its samples. OS caches are not cleared.',
     '',
     'Wall time includes startup, collection, tests, and reporting. CPU is user + system time (see individual samples below).',
     'RSS is GNU time’s peak resident set size for the largest process, not the sum of simultaneous child processes. Worker threads share their process RSS.',
     'No JavaScript heap sampler or NODE_OPTIONS preload is used because preloading changes a V8-sensitive upstream test under the custom runner. Vitest writes JSON and the custom runner writes its usual text results to files.',
     'Parity compares passed/failed/skipped/todo counts against Vitest. Speedup is reported only when every run passes with counts identical to Vitest. `not run` means that mode was not selected with `--pool`.',
-    'See the [bulk inline snapshot benchmarks](./perfvormance.md#bulk-inline-snapshot-updates) for update speed and JavaScript heap measurements.',
+    'See the [bulk inline snapshot benchmarks](./performance.md#bulk-inline-snapshot-updates) for update speed and JavaScript heap measurements.',
     '',
     '| Suite | Revision | DOM | Vitest counts | Workers counts | VM counts | Vitest wall (s) | Workers wall (s) | VM wall (s) | Vitest / workers | Vitest / VM | Vitest RSS (MiB) | Workers RSS (MiB) | VM RSS (MiB) |',
     '| --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
@@ -338,12 +338,19 @@ Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
       }
     }
     const runners: Runner[] = ['vitest', ...selectedPools]
+    // Each runner and workload shares one compile cache, filled by an untimed warm-up run before its samples.
+    const cacheFor = (suite: Workload, runner: Runner) => resolve(temp, `${suite.id}-${runner}.cache`)
     for (const suite of workloads) {
+      for (const runner of runners) {
+        console.log(`${suite.id}: ${runner} warm-up (untimed)`)
+        const warm = await sample(suite, runner, -1, workers, temp, cacheFor(suite, runner))
+        if (warm.code !== 0) throw new Error(`${suite.id}/${runner} warm-up exited ${warm.code}: ${warm.detail ?? ''}`)
+      }
       for (let index = 0; index < samples; index++) {
         const order = runners.map((_, offset) => runners[(index + offset) % runners.length])
         for (const runner of order) {
           console.log(`${suite.id}: ${runner} (${index + 1}/${samples})`)
-          const run = await sample(suite, runner, index, workers, temp)
+          const run = await sample(suite, runner, index, workers, temp, cacheFor(suite, runner))
           suite.runs.push(run)
           console.log(`  ${run.wall.toFixed(2)} s | RSS ${run.rssMiB.toFixed(1)} MiB | ${countsText(run.counts)} | exit ${run.code}`)
         }

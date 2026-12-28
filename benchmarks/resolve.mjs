@@ -22,11 +22,11 @@ function median(values) {
 function measure(name, iterations, fn) {
   for (let i = 0; i < 1000; i++) fn()
 
-  const samples = []
+  const samples = new Array(11)
   for (let sample = 0; sample < 11; sample++) {
     const start = performance.now()
     for (let i = 0; i < iterations; i++) fn()
-    samples.push((performance.now() - start) * 1e6 / iterations)
+    samples[sample] = (performance.now() - start) * 1e6 / iterations
   }
 
   return { benchmark: name, median_ns: Math.round(median(samples)), iterations }

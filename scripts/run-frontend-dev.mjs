@@ -34,12 +34,13 @@ const USAGE = `Usage: pnpm test:frontend (--workers | --steal | --vm | --both) [
   --both               run --workers first, then --vm after it finishes
   --resourcesCapture   also report peak RSS and CPU time (needs GNU time at ${GNU_TIME})
   --noHistory          disable history-based scheduling (historySchedule: false)
+  --maxWorkers=N       cap the worker count (default: min(CPUs, 8))
   file-filter...       optional test file filters forwarded to the runner
   FRONTEND_DEV=<dir>   override the frontend-dev path (default: ../frontend-dev)`
 
 function parseArgs(argv) {
   const selected = new Set()
-  const opts = { modes: [], resourcesCapture: false, noHistory: false, help: false, filters: [] }
+  const opts = { modes: [], resourcesCapture: false, noHistory: false, help: false, maxWorkers: undefined, filters: [] }
 
   for (const arg of argv) {
     if (arg === '--') continue
@@ -52,6 +53,11 @@ function parseArgs(argv) {
     } else if (arg === '--resourcesCapture') opts.resourcesCapture = true
     else if (arg === '--noHistory') opts.noHistory = true
     else if (arg === '--help' || arg === '-h') opts.help = true
+    else if (arg.startsWith('--maxWorkers=')) {
+      const n = Number(arg.slice('--maxWorkers='.length))
+      if (!Number.isInteger(n) || n < 1) throw new Error(`--maxWorkers must be a positive integer, got ${arg}`)
+      opts.maxWorkers = n
+    }
     else if (arg.startsWith('-')) throw new Error(`Unknown option: ${arg}`)
     else opts.filters.push(arg)
   }
@@ -91,7 +97,8 @@ function runMode(name, configFile, runDir, opts) {
   const useTime = opts.resourcesCapture && existsSync(GNU_TIME)
   // NODE_FLAGS="--max-semi-space-size=64 ..." passes node/V8 flags (process-wide, so they reach the worker threads too).
   const nodeFlags = (process.env.NODE_FLAGS ?? '').split(/\s+/).filter(Boolean)
-  const runnerArgs = [...nodeFlags, runnerCli, 'run', '--root', '.', '--config', configFile, '--vitest-alias', ...opts.filters]
+  const workerArgs = opts.maxWorkers ? ['--maxWorkers', String(opts.maxWorkers)] : []
+  const runnerArgs = [...nodeFlags, runnerCli, 'run', '--root', '.', '--config', configFile, '--vitest-alias', ...workerArgs, ...opts.filters]
   const [cmd, args] = useTime
     ? [GNU_TIME, ['-o', timeFile, '-f', '%e %U %S %M', process.execPath, ...runnerArgs]]
     : [process.execPath, runnerArgs]

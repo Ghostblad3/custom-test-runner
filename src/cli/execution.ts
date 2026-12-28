@@ -90,7 +90,18 @@ export async function runTestFiles(
     // Opt-in (historySchedule): balance slots using the per-file durations the previous run saved.
     const historyFile = join(options.root, 'node_modules', '.cache', 'custom-test-runner', 'durations.json')
     const useHistory = options.historySchedule
-    const plan = useHistory ? planFromHistory(historyFile, files, width) : undefined
+    const planned = useHistory ? planFromHistory(historyFile, files, width) : undefined
+    const plan = planned?.slots
+    // Saved timings change which files share a reused worker, so a run that uses them must say so and show the layout.
+    if (plan) {
+      const lines = plan.map((slot, s) => `  worker ${s + 1}: ${slot.map(i => relative(options.root, files[i])).join(', ') || '(none)'}`)
+
+      process.stdout.write(
+        `Scheduling isolate: false files with saved timings from ${relative(options.root, historyFile)}\n${lines.join('\n')}\n`,
+      )
+    }
+    // Per-file cost used for stealing; all 1 without history, which makes it a file count.
+    const cost = planned?.cost ?? files.map(() => 1)
     // A reused worker (isolate: false) carries state from one file to the next, so each slot takes a fixed
     // list of files, run in sorted order. Handing files out on completion would make the order depend on timing.
     // stealWork (opt-in) keeps the lists as the starting point, but an idle slot takes the last file of the
@@ -99,14 +110,42 @@ export async function runTestFiles(
       options.isolate === false && (plan || options.stealWork)
         ? plan ?? Array.from({ length: width }, (_, s) => files.flatMap((_, i) => (i % width === s ? [i] : [])))
         : undefined
+    // Estimated cost still queued in each slot list. Without history every file costs 1, so this is the file count.
+    const remaining = lists ? lists.map((list) => list.reduce((sum, index) => sum + cost[index], 0)) : []
     const takeOrSteal = (slot: number): number | undefined => {
-      if (lists![slot].length) return lists![slot].shift()
+      if (lists![slot].length) {
+        const index = lists![slot].shift()!
 
+        remaining[slot] -= cost[index]
+
+        return index
+      }
+
+      // Steal from the slot with the most queued cost, not the most files: a list of a few slow files outweighs many fast ones.
       let victim = -1
 
-      for (let k = 0; k < width; k++) if (lists![k].length > (victim < 0 ? 0 : lists![victim].length)) victim = k
+      for (let k = 0; k < width; k++)
+        if (lists![k].length && (victim < 0 || remaining[k] > remaining[victim])) victim = k
 
-      return victim < 0 ? undefined : lists![victim].pop()
+      if (victim < 0) return undefined
+
+      // Move the back half of the victim's queue (at least one file) to this slot in one steal, so the thief
+      // does not have to come back for every file. The thief then runs its new list from the front.
+      const queue = lists![victim]
+      const count = Math.ceil(queue.length / 2)
+      const stolen = queue.splice(queue.length - count, count)
+
+      for (const index of stolen) {
+        remaining[victim] -= cost[index]
+        remaining[slot] += cost[index]
+      }
+      lists![slot].push(...stolen)
+
+      const index = lists![slot].shift()!
+
+      remaining[slot] -= cost[index]
+
+      return index
     }
     const pool = Array.from({ length: width }, async (_, slot) => {
       let cursor = slot
@@ -145,7 +184,9 @@ export async function runTestFiles(
           if (options.isolate !== false) {
             for (let j = next; j < Math.min(files.length, next + width * warmAhead); j++) warm(j)
           } else if (lists) {
-            for (const ahead of lists[slot].slice(0, warmAhead)) warm(ahead)
+            // The file just taken may be stolen from another slot, which never warmed it.
+            warm(index)
+            for (let k = 0; k < warmAhead && k < lists[slot].length; k++) warm(lists[slot][k])
           } else {
             for (let k = 1; k <= warmAhead; k++) warm(index + width * k)
           }
@@ -259,7 +300,11 @@ export function reportResults(root: string, files: string[], results: TestResult
 }
 
 /** Assigns files to slots by longest-processing-time on the last run's durations; each slot keeps sorted order. */
-function planFromHistory(historyFile: string, files: string[], width: number): number[][] | undefined {
+function planFromHistory(
+  historyFile: string,
+  files: string[],
+  width: number,
+): { slots: number[][]; cost: number[] } | undefined {
   let history: Record<string, number> = {}
 
   try {
@@ -282,7 +327,7 @@ function planFromHistory(historyFile: string, files: string[], width: number): n
   }
   for (const slot of slots) slot.sort((a, b) => a - b)
 
-  return slots
+  return { slots, cost }
 }
 
 /** Merges this run's per-file durations, keyed by absolute path, into the history file. */

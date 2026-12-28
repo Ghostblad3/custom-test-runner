@@ -62,7 +62,7 @@ counts. One sample is not enough to establish a suite-level speedup.
 
 **Very high potential | Medium risk | Both modes**
 
-The [startup profile](./perfvormance.md#isolated-worker-startup-profile-2026-12-20)
+The [startup profile](./performance.md#isolated-worker-startup-profile-2026-12-20)
 measured 188-200 ms loading the DOM bundle per worker and another 408 ms
 running React Query setup. These phases overlap across workers; they are not
 projected wall-time savings. Profile the current [DOM bundle](./src/dom-bundle.ts)
@@ -185,7 +185,7 @@ active tests. Preserve accepted directive positions and invalid-environment erro
   and [upstream harness](./benchmarks/upstream.mts).
 - Require passing CLI and compatibility tests, successful exits and identical
   passed/failed/skipped/todo counts against Vitest on all seven upstream suites.
-  Also check the [standalone Zod VM case](./perfvormance.md#vm-rerun-and-limitations):
+  Also check the [standalone Zod VM case](./performance.md#vm-rerun-and-limitations):
   full-suite parity did not rule out a failure when run alone.
 - For isolation or scheduling changes, vary file order and check for leaked
   globals, modules, DOM state, mocks, timers, hooks and snapshots. Check for

@@ -127,6 +127,30 @@ test('shares fetch constructors with Node without breaking abortable DOM listene
   assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
 })
 
+for (const environment of ['jsdom', 'happy-dom']) {
+  test(`delivers BroadcastChannel messages under the ${environment} environment with Vitest aliased`, async (t) => {
+    // Node creates MessageEvent on the first message and extends the global Event at that moment. A DOM Event
+    // installed first made every delivery throw "The event argument must be an instance of Event".
+    const { run } = await fixture(t, {
+      'broadcast.test.ts': `
+        import { expect, it } from 'vitest'
+        it('delivers a BroadcastChannel message', async () => {
+          const a = new BroadcastChannel('x')
+          const b = new BroadcastChannel('x')
+          const got = new Promise((resolve) => { b.onmessage = (e) => resolve(e.data) })
+          a.postMessage('hi')
+          expect(await got).toBe('hi')
+          a.close()
+          b.close()
+        })
+      `,
+    })
+    const { stdout, stderr } = await run('--environment', environment, '--vitest-alias')
+    assert.equal(stderr, '')
+    assert.match(stdout, /1 passed, 0 failed/)
+  })
+}
+
 test('reads static Vitest snapshots, preserves their format on update, and rejects expressions', async (t) => {
   const header = '// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\n'
   const snapshot = '__snapshots__/external.test.ts.snap'

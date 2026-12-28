@@ -251,8 +251,10 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   if (options.shuffle !== undefined) shuffleSuites(root, createRandom(options.shuffle))
 
   const cases = collectTasks(root)
-  const disposition = createDisposition(cases, options.name)
-  const enabled = new Set(cases.filter((task) => disposition(task) === 'passed'))
+  const evaluate = createDisposition(cases, options.name)
+  const statuses = new Map(cases.map((task) => [task, evaluate(task)] as const))
+  const disposition = (task: Task) => statuses.get(task) ?? evaluate(task)
+  const enabled = new Set(cases.filter((task) => statuses.get(task) === 'passed'))
   const active = new Set<Suite>([...enabled].flatMap((task) => lineage(task).filter(isSuite)))
 
   if (enabled.size) active.add(root)

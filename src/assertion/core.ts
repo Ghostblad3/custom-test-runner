@@ -125,7 +125,7 @@ export const coreMatchers = {
     return result(mockState(value).results.some(item => item.type === 'return'), value, 'to have returned')
   },
   toHaveReturnedTimes(value: unknown, count: number) {
-    const returns = mockState(value).results.filter(item => item.type === 'return').length
+    const returns = mockState(value).results.reduce((total, item) => total + (item.type === 'return' ? 1 : 0), 0)
 
     return result(returns === count, returns, 'to equal return count', count)
   },

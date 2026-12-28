@@ -17,9 +17,10 @@ const prewarm: WorkerPrewarm | undefined = workerData
 if (prewarm) preloadEnvironment(prewarm.root, prewarm.environment)
 
 let sequence = 0
+// Stores the promise callbacks directly; `started` is only set when wait stats are enabled.
 const replies = new Map<
   number,
-  { resolve(value: FetchResult | string): void; reject(error: Error): void }
+  { resolve(value: FetchResult | string): void; reject(error: Error): void; started: number }
 >()
 let receiveCommand: (command: WorkerCommand) => void
 
@@ -51,6 +52,8 @@ port.on('message', (message: ParentMessage) => {
 
   replies.delete(message.sequence)
 
+  if (waitStats) waitStats.waitMs += performance.now() - waiter.started
+
   if ('error' in message) waiter.reject(new Error(message.error))
   else waiter.resolve(message.value)
 })
@@ -62,20 +65,11 @@ const born = performance.now()
 function send(message: Parameters<Parameters<typeof createRuntime>[1]>[0]): Promise<FetchResult | string> {
   return new Promise((resolve, reject) => {
     const id = sequence++
-    const started = performance.now()
 
     if (waitStats) waitStats.sends++
-    replies.set(id, {
-      resolve: (value) => {
-        if (waitStats) waitStats.waitMs += performance.now() - started
-        resolve(value)
-      },
-      reject: (error) => {
-        if (waitStats) waitStats.waitMs += performance.now() - started
-        reject(error)
-      },
-    })
-    port.postMessage({ ...message, sequence: id })
+    replies.set(id, { resolve, reject, started: waitStats ? performance.now() : 0 })
+    // Every caller builds a fresh message literal, so the id can be attached in place instead of copying it.
+    port.postMessage(Object.assign(message, { sequence: id }))
   })
 }
 
@@ -99,7 +93,7 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
   const absolute = message.id.startsWith('/') || message.id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(message.id)
   // Fetch results depend on the importer even for bare ids (two project files importing the same package can get different
   // modules), so only absolute ids share an entry. Sharing bare ids across importers mixed up mocked modules (SubTaskCard flake).
-  const key = `${absolute ? '' : message.importer ?? ''}\0${message.id}\0${JSON.stringify(message.options ?? null)}`
+  const key = `${absolute ? '' : message.importer ?? ''}\0${message.id}\0${message.options ? JSON.stringify(message.options) : 'null'}`
   let result = fetched.get(key)
 
   if (!result) {
