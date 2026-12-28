@@ -21,6 +21,8 @@ export async function main(prewarmed?: PrewarmedWorker) {
       testNamePattern: { type: 'string', short: 't' },
       update: { type: 'boolean', short: 'u' },
       'vitest-alias': { type: 'boolean' },
+      isolate: { type: 'boolean' },
+      'no-isolate': { type: 'boolean' },
       'history-schedule': { type: 'boolean' },
       'steal-work': { type: 'boolean' },
       'sequence.shuffle': { type: 'boolean' },
@@ -35,6 +37,7 @@ export async function main(prewarmed?: PrewarmedWorker) {
         '  -t, --testNamePattern REGEXP    Filter test names\n' +
         '  -u, --update                    Update snapshots\n' +
         '  --vitest-alias                  Resolve test imports of vitest to this runner\n' +
+        '  --isolate / --no-isolate        Override test.isolate (default: from config, else true)\n' +
         '  --history-schedule              With isolate: false, balance workers by the previous run\'s durations (default on)\n' +
         '  --steal-work                    With isolate: false, idle workers take files from busy workers\n' +
         '  --sequence.shuffle              Run files and the tests in each file in a random order\n' +
@@ -50,7 +53,8 @@ export async function main(prewarmed?: PrewarmedWorker) {
   const cwd = resolve(values.root ?? process.cwd())
   const config = await loadConfig(cwd, values.config)
   const { test = {}, ...viteConfig } = config
-  const isolate = test.isolate ?? true
+  if (values.isolate && values['no-isolate']) throw new TypeError('use either --isolate or --no-isolate, not both')
+  const isolate = values['no-isolate'] ? false : (values.isolate ?? test.isolate ?? true)
 
   if (typeof isolate !== 'boolean') throw new TypeError('isolate must be a boolean')
   if (test.vmNative !== undefined && typeof test.vmNative !== 'boolean')
