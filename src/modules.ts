@@ -157,6 +157,14 @@ export function createModuleLoader(
     return mock as T
   }
 
+  const clearEvaluation = (module: { promise?: unknown; exports?: unknown; evaluated: boolean; imports: Set<unknown>; importers: Set<unknown> }) => {
+    module.promise = undefined
+    module.exports = undefined
+    module.evaluated = false
+    module.imports.clear()
+    module.importers.clear()
+  }
+
   // EXPERIMENT (CTR_WORKER_STATS=1): module evaluations and compiled code size per worker, printed on exit.
   const evalStats = process.env.CTR_WORKER_STATS ? { evals: 0, bytes: 0, ids: new Map<string, number>() } : undefined
 
@@ -245,13 +253,8 @@ export function createModuleLoader(
     },
     reset() {
       // Reset evaluation state without discarding Vite's transforms and source maps.
-      for (const module of runner.evaluatedModules.idToModuleMap.values()) {
-        module.promise = undefined
-        module.exports = undefined
-        module.evaluated = false
-        module.imports.clear()
-        module.importers.clear()
-      }
+      // forEach on a Map does not allocate an iterator object per reset, and clearEvaluation is created once.
+      runner.evaluatedModules.idToModuleMap.forEach(clearEvaluation)
     },
   })
 

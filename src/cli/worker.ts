@@ -30,6 +30,8 @@ const stats = process.env.CTR_WORKER_STATS
   : undefined
 if (stats) process.once('exit', () => console.error(`[ctr-worker-stats] ${JSON.stringify(stats)}`))
 
+const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: string | null }> => 'code' in value && value.code != null && !!value.id
+
 /** Creates a worker that runs test files and relays Vite module requests to the parent. */
 export function createFileWorker(
   environment: DevEnvironment,
@@ -123,7 +125,6 @@ export function createFileWorker(
   // as it is ready. The worker then answers its next requests from memory. Runs after the reply, never delays it, and only
   // asks for uncached code: a cache marker would not be correct here. Each URL and specifier goes to a worker once.
   async function prefetchImports(options: unknown, root: FetchResult): Promise<void> {
-    const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: string | null }> => 'code' in value && value.code != null && !!value.id
     let frontier: FetchResult[] = [root]
     let budget = prefetchBudget
 
@@ -135,7 +136,11 @@ export function createFileWorker(
         if (!hasCode(parent)) continue
         const importer = parent.file || parent.id
 
-        for (const id of new Set([...parent.code.matchAll(importSpecifier)].map((match) => match[1]))) {
+        const specifiers = new Set<string>()
+
+        for (const match of parent.code.matchAll(importSpecifier)) specifiers.add(match[1])
+
+        for (const id of specifiers) {
           const key = resolveKey(id, importer)
 
           if (sentResolutions.has(key)) continue
@@ -162,8 +167,9 @@ export function createFileWorker(
       }
       budget -= urls.length
 
+      const fetchOptions = { ...(options as object), cached: false }
       const fetched = await Promise.all(urls.map(([url, importer]) =>
-        environment.fetchModule(url, importer, { ...(options as object), cached: false }).then(
+        environment.fetchModule(url, importer, fetchOptions).then(
           (value): [string, FetchResult] | undefined => [url, relay(value)],
           () => {
             sent.delete(url)
@@ -175,7 +181,8 @@ export function createFileWorker(
       const entries = fetched.filter((entry): entry is [string, FetchResult] => entry !== undefined)
       const resolutions = (await Promise.all(resolving)).filter((entry): entry is [string, string] => entry !== undefined)
 
-      frontier = entries.map(([, value]) => value).filter(hasCode)
+      frontier = []
+      for (const [, value] of entries) if (hasCode(value)) frontier.push(value)
       if ((!entries.length && !resolutions.length) || closed || failure) continue
       if (stats) stats.prefetched += entries.length + resolutions.length
       worker.postMessage({ kind: 'prefetch', entries, resolutions })

@@ -45,7 +45,7 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
     for (let i = 0, n = unhandled.length; i < n; i++)
       results.push({ name: 'unhandled error', status: 'failed', errors: [errorText(unhandled[i])] })
 
-    if (options.update && results.every((test) => test.status !== 'failed')) await saveSnapshots()
+    if (options.update && !results.some((test) => test.status === 'failed')) await saveSnapshots()
 
     return results
   } finally {

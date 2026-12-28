@@ -98,6 +98,10 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
 
   if (environment === 'node') return () => {}
 
+  // Node creates MessageEvent lazily, on the first BroadcastChannel message, and it extends whatever global Event
+  // exists at that moment. Touching it here, before the DOM Event is installed below, keeps Node's own Event class.
+  void globalThis.MessageEvent
+
   let dom: Awaited<ReturnType<typeof importEnvironment>>
 
   try {

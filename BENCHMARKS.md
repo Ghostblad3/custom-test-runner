@@ -10,7 +10,7 @@ Wall time includes startup, collection, tests, and reporting. CPU is user + syst
 RSS is GNU time’s peak resident set size for the largest process, not the sum of simultaneous child processes. Worker threads share their process RSS.
 No JavaScript heap sampler or NODE_OPTIONS preload is used because preloading changes a V8-sensitive upstream test under the custom runner. Vitest writes JSON and the custom runner writes its usual text results to files.
 Parity compares passed/failed/skipped/todo counts against Vitest. Speedup is reported only when every run passes with counts identical to Vitest. `not run` means that mode was not selected with `--pool`.
-See the [bulk inline snapshot benchmarks](./perfvormance.md#bulk-inline-snapshot-updates) for update speed and JavaScript heap measurements.
+See the [bulk inline snapshot benchmarks](./performance.md#bulk-inline-snapshot-updates) for update speed and JavaScript heap measurements.
 
 | Suite | Revision | DOM | Vitest counts | Workers counts | VM counts | Vitest wall (s) | Workers wall (s) | VM wall (s) | Vitest / workers | Vitest / VM | Vitest RSS (MiB) | Workers RSS (MiB) | VM RSS (MiB) |
 | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

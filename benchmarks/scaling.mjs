@@ -33,7 +33,7 @@ const workspace = await mkdtemp(join(tmpdir(), 'runner-scaling-'))
 const runs = []
 let sequence = 0
 
-async function measure(scenario, sample) {
+async function measure(scenario, sample, cacheDir) {
   const prefix = join(workspace, `run-${sequence++}`)
   const { stdout, stderr } = await exec('/usr/bin/time', [
     '-f', '%e %U %S %M', '-o', `${prefix}.time`,
@@ -42,7 +42,7 @@ async function measure(scenario, sample) {
   ], {
     env: {
       ...process.env, CI: 'true', NO_COLOR: '1', LC_ALL: 'C', NODE_OPTIONS: '',
-      NODE_DISABLE_COMPILE_CACHE: '', NODE_COMPILE_CACHE: `${prefix}.cache`,
+      NODE_DISABLE_COMPILE_CACHE: '', NODE_COMPILE_CACHE: cacheDir,
       SCALING_ISOLATE: String(scenario.isolate),
     },
     timeout: 120_000,
@@ -92,13 +92,14 @@ test('range ${index}', () => {
     }
   }
 
-  // Populate the shared DOM bundle before timing; each measured run still gets a fresh compile cache.
-  await measure({ files: Math.min(...files), workers: 1, isolate: true }, -1)
   const scenarios = files.flatMap(count => workers.flatMap(workerCount =>
     [true, 'vm', false].map(isolate => ({ files: count, workers: workerCount, isolate }))))
+  // Each scenario shares one compile cache, filled by an untimed run before its samples (this also warms the DOM bundle).
+  const cacheFor = scenario => join(workspace, `cache-${scenario.files}-${scenario.workers}-${scenario.isolate}`)
+  for (const scenario of scenarios) await measure(scenario, -1, cacheFor(scenario))
   for (let sample = 0; sample < samples; sample++) {
     for (const scenario of sample % 2 ? scenarios.toReversed() : scenarios) {
-      const run = await measure(scenario, sample)
+      const run = await measure(scenario, sample, cacheFor(scenario))
       runs.push(run)
       console.error(JSON.stringify(run))
     }

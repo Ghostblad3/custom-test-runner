@@ -48,16 +48,16 @@ for (let round = 0; round < 5; round++) {
   run(optimized)
 }
 
-const samples = { original: [], optimized: [] }
+const samples = { original: new Array(rounds), optimized: new Array(rounds) }
 
 try {
   for (let round = 0; round < rounds; round++) {
     if (round % 2) {
-      samples.optimized.push(sample(optimized))
-      samples.original.push(sample(original))
+      samples.optimized[round] = sample(optimized)
+      samples.original[round] = sample(original)
     } else {
-      samples.original.push(sample(original))
-      samples.optimized.push(sample(optimized))
+      samples.original[round] = sample(original)
+      samples.optimized[round] = sample(optimized)
     }
   }
 } finally {
