@@ -34,6 +34,7 @@
     "test": "pnpm build && node --test test/*.test.mjs",
     "test:frontend": "node scripts/run-frontend-dev.mjs",
     "bench:vitestexperiment": "node scripts/run-vitestexperiment.mjs",
+    "bench:react-experimental": "node scripts/run-react-experimental.mjs",
     "bench:micro": "node test/micro.mjs",
     "bench:micro:cli": "node test/micro-cli.mjs",
     "bench:micro:loops": "node test/micro-loops.mjs",
