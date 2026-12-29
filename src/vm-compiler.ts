@@ -6,6 +6,14 @@ const scripts = new Map<string, { code: string; signature: string; script: Scrip
 let units = 0
 let version = cachedDataVersionTag()
 
+/**
+ * Compiles a transformed module in a VM context, reusing bounded cached scripts by ID.
+ * @param context Assertion, VM, or runtime context used by the operation.
+ * @param id Module identifier or specifier being processed.
+ * @param code Source code being compiled or transformed.
+ * @param signature Source signature used to validate a compiled module cache entry.
+ * @returns The (...args: unknown[]) => Promise<void> produced by compileModule.
+ */
 export function compileModule(
   context: Context,
   id: string,
@@ -20,18 +28,18 @@ export function compileModule(
     version = tag
   }
 
-  const cached = scripts.get(id)
+  const cachedScript = scripts.get(id)
 
-  if (cached) {
+  if (cachedScript) {
     scripts.delete(id)
 
-    if (cached.signature === signature && cached.code === code) {
-      scripts.set(id, cached)
+    if (cachedScript.signature === signature && cachedScript.code === code) {
+      scripts.set(id, cachedScript)
 
-      return cached.script.runInContext(context)
+      return cachedScript.script.runInContext(context)
     }
 
-    units -= cached.code.length
+    units -= cachedScript.code.length
   }
 
   // Match AsyncFunction's two wrapper lines so Vite's inline maps keep their offsets.

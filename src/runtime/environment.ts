@@ -41,11 +41,23 @@ const excludedWindowGlobals = new Set([
 ])
 const nativeFetchGlobals = new Set(['Headers', 'AbortController', 'AbortSignal'])
 
-function bridgeEventSignals(window: DOMWindow) {
+/**
+ * Adapts host AbortSignals to the DOM realm expected by its EventTarget implementation.
+ * @param window DOM window whose abort signal is bridged to the Node environment.
+ * @returns The value returned by this function (() => void).
+ */
+function bridgeAbortSignals(window: DOMWindow) {
   const prototype = window.EventTarget.prototype
   const original = prototype.addEventListener
   const signals = new WeakMap<AbortSignal, AbortSignal>()
 
+  /**
+   * function.
+   * @param type Hook phase or value category being processed.
+   * @param listener Event listener to register.
+   * @param options Settings that control this operation.
+   * @returns The value produced by this function.
+   */
   prototype.addEventListener = function (type, listener, options) {
     const config = typeof options === 'object' ? options : undefined
     const signal = config?.signal
@@ -75,6 +87,12 @@ function bridgeEventSignals(window: DOMWindow) {
   }
 }
 
+/**
+ * Resolves an environment package from the project or the runner installation.
+ * @param root Project root directory used for resolving files.
+ * @param environment Runtime environment to select or configure.
+ * @returns The string produced by resolveEnvironment.
+ */
 function resolveEnvironment(root: string, environment: string): string {
   // The project first; then the runner's own install, which is where pnpm hoists DOM peers that
   // Vitest finds (a project with no direct jsdom dependency still runs its jsdom files).
@@ -89,7 +107,13 @@ function resolveEnvironment(root: string, environment: string): string {
   return pathToFileURL(createRequire(resolve(root, 'package.json')).resolve(environment)).href
 }
 
-/** Imports the DOM library, preferring the cached bundle when already built. */
+/**
+ * Imports the DOM library, preferring the cached bundle when already built.
+ * @param root Project root directory used for resolving files.
+ * @param environment Runtime environment to select or configure.
+ * @param bundle Optional prebuilt DOM bundle path.
+ * @returns The value returned by this function (Promise<any>).
+ */
 async function importEnvironment(root: string, environment: Environment, bundle?: string | null) {
   // Only speculative prewarming and standalone callers lack the parent's lookup result.
   if (bundle === undefined && environment !== 'node') {
@@ -110,13 +134,24 @@ async function importEnvironment(root: string, environment: Environment, bundle?
   return import(resolveEnvironment(root, environment))
 }
 
-/** Imports the DOM library early so the later setup finds it in the module cache. */
+/**
+ * Imports the DOM library early so the later setup finds it in the module cache.
+ * @param root Project root directory used for resolving files.
+ * @param environment Runtime environment to select or configure.
+ * @returns Nothing.
+ */
 export function preloadEnvironment(root: string, environment: Environment): void {
   if (environment === 'node') return
 
   importEnvironment(root, environment).catch(() => {})
 }
 
+/**
+ * Installs a Node or DOM test environment and returns a function that restores the target globals.
+ * @param options Settings that control this operation.
+ * @param target Destination object or runtime target to update.
+ * @returns The value returned by this function (Promise<() => void>).
+ */
 export async function setupEnvironment(options: WorkerOptions, target: typeof globalThis = globalThis) {
   const { environment, environmentOptions, root } = options
 
@@ -147,18 +182,24 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
         }).window
       : new dom.Window(config)
   const nativeFetch = options.vitestAlias
-  const restoreEvents = nativeFetch ? bridgeEventSignals(window) : undefined
+  const restoreEvents = nativeFetch ? bridgeAbortSignals(window) : undefined
   const hostNow = Date.now
   const bridgeClock = environment === 'jsdom' && target !== globalThis
   const previous = new Map<string, PropertyDescriptor | undefined>()
 
-  function define(key: string, value: PropertyDescriptor) {
-    const descriptor = Object.getOwnPropertyDescriptor(target, key)
+  /**
+   * Saves and replaces one configurable property on the test global target.
+   * @param key Property or lookup key to inspect.
+   * @param descriptor Property descriptor to define.
+   * @returns The value returned by this function (void).
+   */
+  function define(key: string, descriptor: PropertyDescriptor) {
+    const previousDescriptor = Object.getOwnPropertyDescriptor(target, key)
 
-    if (descriptor && !descriptor.configurable) return
+    if (previousDescriptor && !previousDescriptor.configurable) return
 
-    previous.set(key, descriptor)
-    Object.defineProperty(target, key, { configurable: true, ...value })
+    previous.set(key, previousDescriptor)
+    Object.defineProperty(target, key, { configurable: true, ...descriptor })
   }
 
   try {
@@ -186,6 +227,11 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
 
           return typeof value === 'function' && /^[a-z]/.test(key) ? value.bind(window) : value
         },
+        /**
+         * set.
+         * @param value Value being processed.
+         * @returns Returns nothing.
+         */
         set: (value) => {
           Reflect.set(window, key, value)
         },
@@ -199,6 +245,10 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
 
   return teardown
 
+  /**
+   * Closes the DOM window and restores the target's previous globals.
+   * @returns Nothing.
+   */
   function teardown() {
     try {
       window.close()

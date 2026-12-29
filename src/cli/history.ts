@@ -1,7 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 
-/** Assigns files to slots by longest-processing-time on the last run's durations; each slot keeps sorted order. */
+/**
+ * Assigns files to slots by longest-processing-time on the last run's durations; each slot keeps sorted order.
+ * @param historyFile Path to the duration history file.
+ * @param files Test file paths to process.
+ * @param width Number of worker slots to schedule.
+ * @returns The { slots: number[][] } | undefined produced by planScheduleFromHistory.
+ */
 export function planScheduleFromHistory(
   historyFile: string,
   files: string[],
@@ -32,7 +38,13 @@ export function planScheduleFromHistory(
   return { slots }
 }
 
-/** Merges this run's per-file durations, keyed by absolute path, into the history file. */
+/**
+ * Merges this run's per-file durations, keyed by absolute path, into the history file.
+ * @param historyFile Path to the duration history file.
+ * @param files Test file paths to process.
+ * @param durations Per-file durations aligned with the file list.
+ * @returns Nothing.
+ */
 export function saveDurationHistory(historyFile: string, files: string[], durations: (number | undefined)[]): void {
   let history: Record<string, number> = {}
 

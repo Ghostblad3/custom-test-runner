@@ -10,7 +10,11 @@ import { createViteOverrides } from './vite.js'
 import type { PrewarmedWorker } from './prewarm.js'
 import { createRandom, shuffleInPlace } from '../runner/shuffle.js'
 
-/** Parses arguments, starts Vite, and runs the discovered test files. */
+/**
+ * Parses arguments, starts Vite, and runs the discovered test files.
+ * @param prewarmed Already started worker available for reuse.
+ * @returns The value returned by this function (Promise<void>).
+ */
 export async function main(prewarmed?: PrewarmedWorker) {
   const { values, positionals } = parseArgs({
     allowPositionals: true,

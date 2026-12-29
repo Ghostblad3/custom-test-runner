@@ -16,8 +16,21 @@ const utils = {
   printExpected: inspect,
   printReceived: inspect,
   stringify: inspect,
+  /**
+   * matcher hint.
+   * @param name Name used to identify the test, option, or operation.
+   * @param received Value received by the matcher.
+   * @param expected Expected value used for comparison.
+   * @returns Returns a value of type string.
+   */
   matcherHint: (name: string, received = 'received', expected = 'expected') =>
     `expect(${received})${name}(${expected})`,
+  /**
+   * diff.
+   * @param expected Expected value used for comparison.
+   * @param actual Received value being checked.
+   * @returns Returns a value of type string.
+   */
   diff: (expected: unknown, actual: unknown) => `Expected: ${inspect(expected)}\nReceived: ${inspect(actual)}`,
   EXPECTED_COLOR: String,
   RECEIVED_COLOR: String,
@@ -41,18 +54,38 @@ interface MatchResult {
 type Matcher = (this: MatcherContext, ...args: never[]) => MatchResult | Promise<MatchResult>
 const registry = new Map<string, Matcher>()
 
-function context(isNot: boolean, promise: string): MatcherContext {
+/**
+ * Creates the context passed to a matcher invocation.
+ * @param isNot Whether matcher results should be negated.
+ * @param promise Promise assertion mode to apply.
+ * @returns The MatcherContext produced by createMatcherContext.
+ */
+function createMatcherContext(isNot: boolean, promise: string): MatcherContext {
   return { ...state, equals, customTesters: equalityTesters, isNot, promise, utils }
 }
 
+/**
+ * Resolves and invokes a matcher, then records whether the assertion passed.
+ * @param name Name used to identify the test, option, or operation.
+ * @param value Value being processed.
+ * @param args Arguments supplied to the function or mock call.
+ * @param negate Whether to invert the matcher result.
+ * @param promise Promise assertion mode to apply.
+ * @returns The value returned by this function (void | Promise<void>).
+ */
 export function invokeMatcher(name: string, value: unknown, args: unknown[], negate: boolean, promise = '') {
   const matcher = registry.get(name)
 
   if (!matcher) throw new TypeError(`Unknown matcher: ${name}`)
 
-  const result = Reflect.apply(matcher, context(negate, promise), [value, ...args])
+  const matcherResult = Reflect.apply(matcher, createMatcherContext(negate, promise), [value, ...args])
 
-  function check(outcome: MatchResult) {
+  /**
+   * Validates a matcher result and updates assertion counters.
+   * @param outcome Matcher outcome returned by the matcher implementation.
+   * @returns The value returned by this function (void).
+   */
+  function checkMatcherResult(outcome: MatchResult) {
     if (typeof outcome?.pass !== 'boolean') throw new TypeError(`Invalid matcher result from ${name}`)
 
     state.assertionCalls++
@@ -62,74 +95,161 @@ export function invokeMatcher(name: string, value: unknown, args: unknown[], neg
     state.numPassingAsserts++
   }
 
-  return result instanceof Promise ? result.then(check) : check(result)
+  return matcherResult instanceof Promise ? matcherResult.then(checkMatcherResult) : checkMatcherResult(matcherResult)
 }
 
-function asymmetricMethods(negate: boolean) {
-  function asymmetric(name: string, match: (value: unknown) => boolean) {
+/**
+ * Creates positive or negated asymmetric matcher factories.
+ * @param negate Whether to invert the matcher result.
+ * @returns The value returned by this function ({ anything: () => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; any: (type: Function) => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; objectContaining: (expected: object) => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; arrayContaining: (expected: unknown[]) => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; arrayOf: (expected: unknown) => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; stringContaining: (expected: string) => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; stringMatching: (expected: string | RegExp) => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; closeTo: (expected: number, precision?: number) => { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }; }).
+ */
+function createAsymmetricMatchers(negate: boolean) {
+  /**
+   * Wraps a predicate in Jest's asymmetric matcher protocol.
+   * @param name Name used to identify the test, option, or operation.
+   * @param matchesValue Predicate that tests whether a value matches.
+   * @returns The value returned by this function ({ $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }).
+   */
+  function createAsymmetricMatcher(name: string, matchesValue: (value: unknown) => boolean) {
     return {
       $$typeof: Symbol.for('jest.asymmetricMatcher'),
-      asymmetricMatch: (value: unknown) => match(value) !== negate,
+      /**
+       * asymmetric match.
+       * @param value Value being processed.
+       * @returns Returns a value of type boolean.
+       */
+      asymmetricMatch: (value: unknown) => matchesValue(value) !== negate,
       toString: () => name,
       toAsymmetricMatcher: () => name,
     }
   }
 
   return {
-    anything: () => asymmetric('Anything', (value) => value != null),
+    anything: () => createAsymmetricMatcher('Anything', (value) => value != null),
+    /**
+     * any.
+     * @param type Hook phase or value category being processed.
+     * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
+     */
     any: (type: Function) =>
-      asymmetric(
+      createAsymmetricMatcher(
         `Any<${type.name}>`,
         (value) =>
           value instanceof type ||
           (type === Object ? typeof value === 'object' : value != null && Object(value).constructor === type),
       ),
-    objectContaining: (expected: object) => asymmetric('ObjectContaining', (value) => subset(value, expected)),
+    /**
+     * object containing.
+     * @param expected Expected value used for comparison.
+     * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
+     */
+    objectContaining: (expected: object) => createAsymmetricMatcher('ObjectContaining', (value) => subset(value, expected)),
+    /**
+     * array containing.
+     * @param expected Expected value used for comparison.
+     * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
+     */
     arrayContaining: (expected: unknown[]) =>
-      asymmetric(
+      createAsymmetricMatcher(
         'ArrayContaining',
         (value) => Array.isArray(value) && expected.every((item) => value.some((entry) => equals(entry, item))),
       ),
+    /**
+     * array of.
+     * @param expected Expected value used for comparison.
+     * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
+     */
     arrayOf: (expected: unknown) =>
-      asymmetric('ArrayOf', (value) => Array.isArray(value) && value.every((entry) => equals(entry, expected))),
+      createAsymmetricMatcher('ArrayOf', (value) => Array.isArray(value) && value.every((entry) => equals(entry, expected))),
+    /**
+     * string containing.
+     * @param expected Expected value used for comparison.
+     * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
+     */
     stringContaining: (expected: string) =>
-      asymmetric('StringContaining', (value) => typeof value === 'string' && value.includes(expected)),
+      createAsymmetricMatcher('StringContaining', (value) => typeof value === 'string' && value.includes(expected)),
+    /**
+     * string matching.
+     * @param expected Expected value used for comparison.
+     * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
+     */
     stringMatching: (expected: string | RegExp) =>
-      asymmetric('StringMatching', (value) => typeof value === 'string' && new RegExp(expected).test(value)),
+      createAsymmetricMatcher('StringMatching', (value) => typeof value === 'string' && new RegExp(expected).test(value)),
+    /**
+     * close to.
+     * @param expected Expected value used for comparison.
+     * @param precision Number of decimal places used for comparison.
+     * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
+     */
     closeTo: (expected: number, precision?: number) =>
-      asymmetric('CloseTo', (value) => typeof value === 'number' && closeTo(value, expected, precision)),
+      createAsymmetricMatcher('CloseTo', (value) => typeof value === 'number' && closeTo(value, expected, precision)),
   }
 }
 
-function install(matchers: Record<string, Matcher>) {
+/**
+ * Registers matchers for both the assertion API and Chai's assertion chain.
+ * @param matchers Matcher functions to install.
+ * @returns The value returned by this function (void).
+ */
+function installMatchers(matchers: Record<string, Matcher>) {
   for (const [name, matcher] of Object.entries(matchers)) {
     registry.set(name, matcher)
+    /**
+     * function.
+     * @param args Arguments supplied to the function or mock call.
+     * @returns The value produced by this function.
+     */
     Assertion.addMethod(name, function (...args: unknown[]) {
       return invokeMatcher(name, util.flag(this, 'object'), args, !!util.flag(this, 'negate'))
     })
   }
 }
 
-install(coreMatchers)
+installMatchers(coreMatchers)
 
 export const assertionApi = {
-  ...asymmetricMethods(false),
-  not: asymmetricMethods(true),
+  ...createAsymmetricMatchers(false),
+  not: createAsymmetricMatchers(true),
   getState: () => state,
+  /**
+   * Applies a partial update to assertion counters and flags.
+   * @param update Whether existing snapshots or state should be updated.
+   * @returns The value returned by this function (void).
+   */
   setState(update: Partial<typeof state>) {
     Object.assign(state, update)
   },
+  /**
+   * Sets the exact number of assertions expected for the current test.
+   * @param count Expected number of calls or results.
+   * @returns The value returned by this function (void).
+   */
   assertions(count: number) {
     state.expectedAssertionsNumber = count
   },
+  /**
+   * Requires at least one assertion in the current test.
+   * @returns Nothing.
+   */
   hasAssertions() {
     state.isExpectingAssertions = true
   },
+  /**
+   * Adds custom testers to the shared deep equality tester list.
+   * @param testers Custom equality testers used during comparison.
+   * @returns The value returned by this function (void).
+   */
   addEqualityTesters(testers: Tester[]) {
     equalityTesters.push(...testers)
   },
+  /**
+   * Registers matcher methods and their asymmetric matcher forms.
+   * @param this Receiver value used as the function context.
+   * @param matchers Matcher functions to install.
+   * @returns The value returned by this function (void).
+   */
   extend(this: object, matchers: Record<string, Matcher>) {
-    install(matchers)
+    installMatchers(matchers)
 
     for (const [name, matcher] of Object.entries(matchers)) {
       for (const inverse of [false, true]) {
@@ -139,12 +259,17 @@ export const assertionApi = {
           $$typeof: Symbol.for('jest.asymmetricMatcher'),
           toString: () => name,
           toAsymmetricMatcher: () => name,
+          /**
+           * Tests the received value against this asymmetric matcher.
+           * @param value Value being processed.
+           * @returns The value returned by this function (boolean).
+           */
           asymmetricMatch(value: unknown) {
-            const result = Reflect.apply(matcher, context(inverse, ''), [value, ...args])
+            const matcherResult = Reflect.apply(matcher, createMatcherContext(inverse, ''), [value, ...args])
 
-            if (result instanceof Promise) throw new TypeError('Asymmetric matchers must be synchronous')
+            if (matcherResult instanceof Promise) throw new TypeError('Asymmetric matchers must be synchronous')
 
-            return result.pass !== inverse
+            return matcherResult.pass !== inverse
           },
         }))
       }
@@ -152,6 +277,7 @@ export const assertionApi = {
   },
 }
 
+/** Collects suppressed errors and unmet assertion count requirements. */
 export function assertionErrors() {
   const { assertionCalls, expectedAssertionsNumber, isExpectingAssertions, suppressedErrors } = state
   const errors = [...suppressedErrors]

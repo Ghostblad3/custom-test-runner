@@ -7,7 +7,12 @@ import { runHooks, runTestWithRetries } from './test-execution.js'
 import type { RunOptions } from './run-options.js'
 import { createRandom, shuffleInPlace } from './shuffle.js'
 
-/** Evaluates deferred suite callbacks so async suite registration is complete. */
+/**
+ * Evaluates deferred suite callbacks so async suite registration is complete.
+ * @param suite Suite whose tests, hooks, or metadata are being processed.
+ * @param hookTimeout Default hook timeout in milliseconds.
+ * @returns The Promise<void> produced by collectSuites.
+ */
 async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
   const body = suite.body
 
@@ -24,19 +29,33 @@ async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
   }
 }
 
-/** Shuffles the children of every suite (not the hooks) with one seeded generator, so a seed replays the same order. */
+/**
+ * Shuffles the children of every suite (not the hooks) with one seeded generator, so a seed replays the same order.
+ * @param suite Suite whose tests, hooks, or metadata are being processed.
+ * @param random Random number source used for ordering.
+ * @returns Nothing.
+ */
 function shuffleSuites(suite: Suite, random: () => number): void {
   shuffleInPlace(suite.children, random)
 
   for (const entry of suite.children) if (entry.kind === 'suite') shuffleSuites(entry, random)
 }
 
-/** Flattens nested suite trees while retaining each test's parent chain. */
+/**
+ * Flattens nested suite trees while retaining each test's parent chain.
+ * @param suite Suite whose tests, hooks, or metadata are being processed.
+ * @returns The Task[] produced by collectTests.
+ */
 function collectTests(suite: Suite): Task[] {
   return suite.children.flatMap((entry) => (entry.kind === 'test' ? [entry] : collectTests(entry)))
 }
 
-/** Computes skip, todo, only, and name-pattern behavior once for all tests. */
+/**
+ * Computes skip, todo, only, and name-pattern behavior once for all tests.
+ * @param cases Test tasks being classified.
+ * @param pattern Pattern used to match the input.
+ * @returns The value returned by this function ((task: Task) => TestResult["status"]).
+ */
 function createTestStatusResolver(cases: Task[], pattern?: string) {
   const hasOnly = cases.some((task) => lineage(task).some((entry) => entry.mode === 'only'))
   const nameFilter = pattern === undefined ? undefined : new RegExp(pattern)
@@ -53,7 +72,17 @@ function createTestStatusResolver(cases: Task[], pattern?: string) {
   }
 }
 
-/** Runs a suite tree and records each test and afterAll failure. */
+/**
+ * Runs a suite tree and records each test and afterAll failure.
+ * @param suite Suite whose tests, hooks, or metadata are being processed.
+ * @param ancestors Ancestor suites surrounding the entry.
+ * @param inheritedErrors Errors inherited from containing suite setup.
+ * @param active Suites that remain active for runnable tests.
+ * @param disposition Function that resolves a test task status.
+ * @param results Test or mock results to process.
+ * @param options Settings that control this operation.
+ * @returns The Promise<void> produced by runSuite.
+ */
 async function runSuite(
   suite: Suite,
   ancestors: Suite[],
@@ -106,7 +135,11 @@ async function runSuite(
   }
 }
 
-/** Collects and executes tests registered in the current file. */
+/**
+ * Collects and executes tests registered in the current file.
+ * @param options Settings that control this operation.
+ * @returns The Promise<TestResult[]> produced by runCollected.
+ */
 export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   const root = collect()
 
@@ -117,6 +150,11 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   const tests = collectTests(root)
   const resolveStatus = createTestStatusResolver(tests, options.name)
   const statuses = new Map(tests.map((task) => [task, resolveStatus(task)] as const))
+  /**
+   * disposition.
+   * @param task Test task being executed or inspected.
+   * @returns The value produced by this function.
+   */
   const disposition = (task: Task) => statuses.get(task) ?? resolveStatus(task)
   const runnableTests = new Set(tests.filter((task) => statuses.get(task) === 'passed'))
   const activeSuites = new Set<Suite>([...runnableTests].flatMap((task) => lineage(task).filter(isSuite)))
@@ -130,7 +168,11 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   return results
 }
 
-/** Narrows lineage entries to suite nodes for hook activation. */
+/**
+ * Narrows lineage entries to suite nodes for hook activation.
+ * @param entry Suite or test entry being processed.
+ * @returns The entry is Suite produced by isSuite.
+ */
 function isSuite(entry: Entry): entry is Suite {
   return entry.kind === 'suite'
 }

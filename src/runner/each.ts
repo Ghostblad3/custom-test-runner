@@ -3,14 +3,35 @@ import type { Arguments, Callback } from './types.js'
 
 type Row<T> = T extends Arguments ? T : [T]
 
-/** Creates registrations from array rows or an interpolated table template. */
+/**
+ * Creates registrations from array rows or an interpolated table template.
+ * @param register Callback that adds one named test with its optional timeout.
+ * @returns A `.each` function that accepts rows and returns a test registrar.
+ */
 export function each(register: (name: string, body: Callback, timeout?: number) => void) {
+  /**
+   * Builds row registrations from a template string table.
+   * @param rows Rows used to create parameterized test cases.
+   * @param values Values used to format or interpolate the result.
+   * @returns The (name: string, body: (row: Record<string, unknown>) => unknown, timeout?: number) => void produced by bind.
+   */
   function bind(
     rows: TemplateStringsArray,
     ...values: unknown[]
   ): (name: string, body: (row: Record<string, unknown>) => unknown, timeout?: number) => void
+  /**
+   * Builds row registrations from an array.
+   * @param rows Rows used to create parameterized test cases.
+   * @returns The (name: string, body: (...args: Row<T>) => unknown, timeout?: number) => void produced by bind.
+   */
   function bind<T>(rows: readonly T[]): (name: string, body: (...args: Row<T>) => unknown, timeout?: number) => void
 
+  /**
+   * Parses input rows and returns a function that registers each row as a test case.
+   * @param input Array of row values or a tagged template table with column headers.
+   * @param interpolated Values inserted into template table cells.
+   * @returns A registrar that invokes the test body once for each row.
+   */
   function bind<T>(input: readonly T[] | TemplateStringsArray, ...interpolated: unknown[]) {
     let rows: readonly unknown[] = input
 
@@ -61,10 +82,16 @@ export function each(register: (name: string, body: Callback, timeout?: number) 
   return bind
 }
 
-/** Formats names using the same placeholders as regular parameterized tests. */
+/**
+ * Formats names using the same placeholders as regular parameterized tests.
+ * @param template Name pattern containing supported placeholders.
+ * @param values Values substituted into positional and named placeholders.
+ * @param index Zero-based row index used by `%#` and `%$`.
+ * @returns The formatted test name.
+ */
 export function formatTitle(template: string, values: Arguments, index: number): string {
   const first = values[0]
-  let position = 0
+  let placeholderIndex = 0
 
   return template.replace(/%%|%[#$sdifjoOp]|[$][\w.]+/g, (token) => {
     if (token === '%#') return String(index)
@@ -79,8 +106,8 @@ export function formatTitle(template: string, values: Arguments, index: number):
 
       return String(value)
     }
-    if (position === values.length) return token
+    if (placeholderIndex === values.length) return token
 
-    return format(token === '%p' ? '%o' : token, values[position++])
+    return format(token === '%p' ? '%o' : token, values[placeholderIndex++])
   })
 }

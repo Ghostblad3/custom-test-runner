@@ -52,10 +52,22 @@ const stats = process.env.CTR_WORKER_STATS
   : undefined
 if (stats) process.once('exit', () => console.error(`[ctr-worker-stats] ${JSON.stringify(stats)}`))
 
+/**
+ * has code.
+ * @param value Value being processed.
+ * @returns The value is Extract<FetchResult, { code: string | null }> produced by hasCode.
+ */
 const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: string | null }> =>
   'code' in value && value.code != null && !!value.id
 
-/** Creates a worker that runs test files and relays Vite module requests to the parent. */
+/**
+ * Creates a worker that runs test files and relays Vite module requests to the parent.
+ * @param environment Runtime environment to select or configure.
+ * @param options Settings that control this operation.
+ * @param rewriteHoists Function that rewrites mock hoists in source text.
+ * @param prewarmed Already started worker available for reuse.
+ * @returns The value returned by this function ({ environment: import("../config.js").Environment; run(file: string): Promise<{ kind: "result"; results: import("../runner.js").TestResult[]; reusable: boolean; }>; close(): Promise<void>; }).
+ */
 export function createFileWorker(
   environment: DevEnvironment,
   options: WorkerOptions,
@@ -68,12 +80,22 @@ export function createFileWorker(
   let failure: Error | undefined
   let closed = false
 
+  /**
+   * Rejects the active worker request and stores a permanent worker failure.
+   * @param error Thrown value or error being handled.
+   * @returns Nothing.
+   */
   function fail(error: Error): void {
     failure = error
     pending?.reject(error)
     pending = undefined
   }
 
+  /**
+   * Sends one command to the worker and awaits its completion response.
+   * @param command Worker command to send or handle.
+   * @returns The Promise<WorkerCompletion> produced by send.
+   */
   function send(command: WorkerCommand): Promise<WorkerCompletion> {
     if (failure) return Promise.reject(failure)
     if (pending) throw new Error('Test worker already has a pending request')
@@ -89,40 +111,51 @@ export function createFileWorker(
   const sentResolutions = new Set<string>()
 
   // Prepares one fetch result for the worker: externalizes the runtime and CommonJS files, and hoists mock calls.
-  function relay(value: FetchResult): FetchResult {
-    if ('file' in value && value.file?.replaceAll('\\', '/') === runtimePath)
+  /**
+   * Prepares a fetched module for the worker, including runtime externalization and hoisting.
+   * @param fetchResult Module fetch result to relay or process.
+   * @returns The FetchResult produced by relay.
+   */
+  function relay(fetchResult: FetchResult): FetchResult {
+    if ('file' in fetchResult && fetchResult.file?.replaceAll('\\', '/') === runtimePath)
       return { externalize: runtimeUrl.href, type: 'module' }
-    if ('file' in value && value.file && /\.(?:cjs|cts)$/.test(value.file))
-      return { externalize: pathToFileURL(value.file).href, type: 'commonjs' }
-    if (!('code' in value) || value.code == null) return value
+    if ('file' in fetchResult && fetchResult.file && /\.(?:cjs|cts)$/.test(fetchResult.file))
+      return { externalize: pathToFileURL(fetchResult.file).href, type: 'commonjs' }
+    if (!('code' in fetchResult) || fetchResult.code == null) return fetchResult
 
-    let result = value
-    const code = rewriteHoists(value.code, value.id)
+    let relayed = fetchResult
+    const rewrittenCode = rewriteHoists(fetchResult.code, fetchResult.id)
 
-    if (code !== value.code) result = { ...value, code }
+    if (rewrittenCode !== fetchResult.code) relayed = { ...fetchResult, code: rewrittenCode }
     // EXPERIMENT (CTR_DROP_INLINE_MAPS=1): strip the inline source map from the relayed code.
     if (dropInlineMaps) {
-      const mapStart = result.code.lastIndexOf('//# sourceMappingURL=data:')
-      if (mapStart >= 0) result = { ...result, code: result.code.slice(0, mapStart) }
+      const mapStart = relayed.code.lastIndexOf('//# sourceMappingURL=data:')
+      if (mapStart >= 0) relayed = { ...relayed, code: relayed.code.slice(0, mapStart) }
     }
     if (stats) {
       stats.fetches++
-      stats.fetchBytes += result.code.length
-      const mapStart = result.code.lastIndexOf('//# sourceMappingURL=data:')
-      if (mapStart >= 0) stats.inlineMapBytes += result.code.length - mapStart
+      stats.fetchBytes += relayed.code.length
+      const mapStart = relayed.code.lastIndexOf('//# sourceMappingURL=data:')
+      if (mapStart >= 0) stats.inlineMapBytes += relayed.code.length - mapStart
     }
 
-    return result
+    return relayed
   }
 
   // Plugin resolve results per importer+id (undefined = unresolvable), shared by resolve requests and the prefetch.
   // Stores the promise, so lookups that are in flight are shared too.
+  /**
+   * Resolves a module ID once per importer and shares any in-flight lookup.
+   * @param id Module identifier or specifier being processed.
+   * @param importer Module that requested the import or resolution.
+   * @returns The Promise<string | undefined> produced by resolveLookup.
+   */
   function resolveLookup(id: string, importer: string | undefined): Promise<string | undefined> {
     const key = resolveKey(id, importer)
-    let resolvedMap = resolvedIds.get(environment)
+    let resolvedLookups = resolvedIds.get(environment)
 
-    if (!resolvedMap) resolvedIds.set(environment, (resolvedMap = new Map()))
-    const known = resolvedMap.get(key)
+    if (!resolvedLookups) resolvedIds.set(environment, (resolvedLookups = new Map()))
+    const known = resolvedLookups.get(key)
 
     if (known) {
       if (stats) stats.resolveHits++
@@ -140,8 +173,8 @@ export function createFileWorker(
     })
 
     // A failed lookup is not cached, so the next request retries it.
-    lookup.catch(() => resolvedMap.delete(key))
-    resolvedMap.set(key, lookup)
+    lookup.catch(() => resolvedLookups.delete(key))
+    resolvedLookups.set(key, lookup)
 
     return lookup
   }
@@ -149,6 +182,12 @@ export function createFileWorker(
   // Walks the import graph below a module the worker has just received, one level at a time, and posts each level as soon
   // as it is ready. The worker then answers its next requests from memory. Runs after the reply, never delays it, and only
   // asks for uncached code: a cache marker would not be correct here. Each URL and specifier goes to a worker once.
+  /**
+   * Prefetches reachable module code and resolutions after replying to the worker.
+   * @param options Settings that control this operation.
+   * @param root Project root directory used for resolving files.
+   * @returns The Promise<void> produced by prefetchImports.
+   */
   async function prefetchImports(options: FetchFunctionOptions | undefined, root: FetchResult): Promise<void> {
     let frontier: FetchResult[] = [root]
     let budget = prefetchBudget
@@ -224,6 +263,11 @@ export function createFileWorker(
     }
   }
 
+  /**
+   * Fetches and relays one module, retrying plugin-resolved IDs when needed.
+   * @param message Message or request payload to process.
+   * @returns The Promise<FetchResult> produced by fetchModule.
+   */
   async function fetchModule(message: Pick<FetchMessage, 'id' | 'importer' | 'options'>): Promise<FetchResult> {
     let value: FetchResult
     if (message.id === 'custom-test-runner' || (options.vitestAlias && message.id === 'vitest')) {
@@ -334,6 +378,11 @@ export function createFileWorker(
 
   return {
     environment: options.environment,
+    /**
+     * run.
+     * @param file Test or configuration file path being processed.
+     * @returns The value returned by this function (Promise<{ kind: "result"; results: import("../runner.js").TestResult[]; reusable: boolean; }>).
+     */
     async run(file: string) {
       const result = await send({ kind: 'run', file })
 

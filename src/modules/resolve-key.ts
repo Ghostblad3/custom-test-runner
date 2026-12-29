@@ -4,6 +4,9 @@
  * project root whatever the importer, so they share one entry too, as the fetch memo in worker.ts already assumes.
  * Relative, virtual and `node:` ids keep the importer, and so does any import from inside node_modules (nested package
  * versions can differ).
+ * @param id Module specifier being resolved.
+ * @param importer Importing module path, when available.
+ * @returns Cache key that groups requests with equivalent resolution results.
  */
 export function resolveKey(id: string, importer: string | undefined): string {
   const from = importer ?? ''

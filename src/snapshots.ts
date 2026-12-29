@@ -25,10 +25,22 @@ interface SnapshotState {
 let state: SnapshotState | undefined
 const serializers: Plugin[] = []
 
-function missing(error: unknown) {
+/**
+ * Checks whether a filesystem operation failed because its target does not exist.
+ * @param error Thrown value or error being handled.
+ * @returns The value returned by this function (boolean).
+ */
+function isMissingFileError(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
+/**
+ * Loads snapshot state for one test file and validates its snapshot file format.
+ * @param file Test or configuration file path being processed.
+ * @param update Whether existing snapshots or state should be updated.
+ * @param vitestAlias Whether to enable the `vitest` compatibility alias.
+ * @returns The value returned by this function (Promise<void>).
+ */
 export async function configureSnapshots(file: string, update: boolean, vitestAlias: boolean) {
   const path = resolve(dirname(file), '__snapshots__', `${basename(file)}.snap`)
   let original = ''
@@ -36,7 +48,7 @@ export async function configureSnapshots(file: string, update: boolean, vitestAl
   try {
     original = await readFile(path, 'utf8')
   } catch (error) {
-    if (!missing(error)) throw error
+    if (!isMissingFileError(error)) throw error
   }
 
   const legacy = original.startsWith('// Vitest Snapshot ')
@@ -71,7 +83,8 @@ export async function configureSnapshots(file: string, update: boolean, vitestAl
   serializers.length = 0
 }
 
-function useState() {
+/** Returns the active snapshot state and test context, or throws outside a running test. */
+function getSnapshotContext() {
   const test = assertions.getStore()
 
   if (!state || !test) throw new Error('Snapshots must be asserted inside a running test')
@@ -79,7 +92,12 @@ function useState() {
   return { state, test }
 }
 
-function print(value: unknown) {
+/**
+ * Formats a value with registered serializers and the configured compatibility options.
+ * @param value Value being processed.
+ * @returns The value returned by this function (string).
+ */
+function printSnapshotValue(value: unknown) {
   return format(value, {
     ...(state?.vitestAlias && { escapeRegex: true, escapeString: false, printFunctionName: false }),
     plugins: [
@@ -93,11 +111,23 @@ function print(value: unknown) {
   })
 }
 
+/**
+ * Adds a serializer before the built-in snapshot serializers.
+ * @param plugin Serializer or plugin to register.
+ * @returns The value returned by this function (void).
+ */
 export function addSnapshotSerializer(plugin: Plugin) {
   serializers.unshift(plugin)
 }
 
-function compare(actual: string, expected: string | undefined, label: string) {
+/**
+ * Creates a snapshot matcher result for serialized actual and expected values.
+ * @param actual Received value being checked.
+ * @param expected Expected value used for comparison.
+ * @param label Name included in user-facing diagnostics.
+ * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+ */
+function createSnapshotResult(actual: string, expected: string | undefined, label: string) {
   return {
     pass: expected === actual,
     message: () =>
@@ -107,23 +137,34 @@ function compare(actual: string, expected: string | undefined, label: string) {
   }
 }
 
+/**
+ * Compares a value with its named snapshot and records updates when enabled.
+ * @param value Value being processed.
+ * @param hint Optional label hint for the snapshot.
+ * @param negate Whether to invert the matcher result.
+ * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+ */
 function snapshot(value: unknown, hint?: string, negate?: boolean) {
-  const { state, test } = useState()
+  const { state, test } = getSnapshotContext()
   const label = hint ? `${test.name}${state.legacy ? ' > ' : ': '}${hint}` : test.name
   const count = (state.counters.get(label) ?? 0) + 1
 
   state.counters.set(label, count)
   const key = `${label} ${count}`
-  const actual = print(value)
+  const actual = printSnapshotValue(value)
 
   if (state.update && !negate && state.values.get(key) !== actual) {
     state.values.set(key, actual)
     state.dirty = true
   }
 
-  return compare(actual, state.values.get(key), key)
+  return createSnapshotResult(actual, state.values.get(key), key)
 }
 
+/**
+ * Saves state needed to roll back snapshot updates from a failed retry attempt.
+ * @returns The (() => void) | undefined produced by snapshotCheckpoint.
+ */
 export function snapshotCheckpoint(): (() => void) | undefined {
   const previous = state
 
@@ -144,9 +185,17 @@ export function snapshotCheckpoint(): (() => void) | undefined {
   }
 }
 
+/**
+ * Compares or queues an inline snapshot edit at the current matcher call site.
+ * @param value Value being processed.
+ * @param expected Expected value used for comparison.
+ * @param method Snapshot assertion method name.
+ * @param negate Whether to invert the matcher result.
+ * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+ */
 function inline(value: unknown, expected: string | undefined, method: string, negate: boolean) {
-  const { state } = useState()
-  const actual = print(value)
+  const { state } = getSnapshotContext()
+  const actual = printSnapshotValue(value)
   const trimmed = expected?.includes('\n')
     ? expected
         .trim()
@@ -159,7 +208,7 @@ function inline(value: unknown, expected: string | undefined, method: string, ne
         .join('\n')
     : expected
 
-  if (!state.update || negate || actual === trimmed) return compare(actual, trimmed, method)
+  if (!state.update || negate || actual === trimmed) return createSnapshotResult(actual, trimmed, method)
 
   for (const line of new Error().stack?.split('\n') ?? []) {
     const frame = line.match(/(?:\(|at )((?:file:\/\/|\/|[A-Za-z]:[\\/]).+?):(\d+):(\d+)\)?$/)
@@ -172,18 +221,36 @@ function inline(value: unknown, expected: string | undefined, method: string, ne
 
     state.inline.push({ line: Number(frame[2]), column: Number(frame[3]), method, value: actual })
 
-    return compare(actual, actual, method)
+    return createSnapshotResult(actual, actual, method)
   }
 
   throw new Error(`Cannot locate ${method} in ${state.file}`)
 }
 
+/**
+ * Replaces matched snapshot properties with expected asymmetric matcher values.
+ * @param context Assertion, VM, or runtime context used by the operation.
+ * @param actual Received value being checked.
+ * @param properties Expected object properties to compare or merge.
+ * @returns The value returned by this function (unknown).
+ */
 function applyProperties(context: MatcherContext, actual: unknown, properties: object) {
-  function merge(value: unknown, subset: object, seen: WeakMap<object, unknown>): unknown {
-    if (subset && 'asymmetricMatch' in subset && typeof subset.asymmetricMatch === 'function') {
-      if (!subset.asymmetricMatch(value)) throw new Error('Snapshot properties did not match received value')
+  /**
+   * Validates expected snapshot properties and returns a copy with matcher values merged in.
+   * @param value Value being processed.
+   * @param expectedProperties Properties expected on the received object.
+   * @param seen Weak map used to preserve object cycles while copying.
+   * @returns The unknown produced by mergeProperties.
+   */
+  function mergeProperties(value: unknown, expectedProperties: object, seen: WeakMap<object, unknown>): unknown {
+    if (
+      expectedProperties &&
+      'asymmetricMatch' in expectedProperties &&
+      typeof expectedProperties.asymmetricMatch === 'function'
+    ) {
+      if (!expectedProperties.asymmetricMatch(value)) throw new Error('Snapshot properties did not match received value')
 
-      return subset
+      return expectedProperties
     }
     if (!value || typeof value !== 'object') throw new Error('Snapshot properties require an object value')
     if (seen.has(value)) return seen.get(value)
@@ -192,10 +259,10 @@ function applyProperties(context: MatcherContext, actual: unknown, properties: o
 
     seen.set(value, copy)
 
-    for (const [key, expected] of Object.entries(subset)) {
+    for (const [key, expected] of Object.entries(expectedProperties)) {
       const received = Reflect.get(value, key)
 
-      if (expected && typeof expected === 'object') Reflect.set(copy, key, merge(received, expected, seen))
+      if (expected && typeof expected === 'object') Reflect.set(copy, key, mergeProperties(received, expected, seen))
       else if (!Reflect.has(value, key) || !context.equals(expected, received)) {
         throw new Error(`Snapshot property '${key}' did not match received value`)
       }
@@ -204,10 +271,21 @@ function applyProperties(context: MatcherContext, actual: unknown, properties: o
     return copy
   }
 
-  return merge(actual, properties, new WeakMap())
+  return mergeProperties(actual, properties, new WeakMap())
 }
 
+/**
+ * Returns the thrown value used for thrown-error snapshot matching.
+ * @param context Assertion, VM, or runtime context used by the operation.
+ * @param value Value being processed.
+ * @returns The value returned by this function (unknown).
+ */
 function thrown(context: MatcherContext, value: unknown) {
+  /**
+   * snapshot error.
+   * @param error Thrown value or error being handled.
+   * @returns The value produced by this function.
+   */
   const snapshotError = (error: unknown) => (!state?.vitestAlias && error instanceof Error ? error.message : error)
 
   if (context.promise === 'rejects') return snapshotError(value)
@@ -223,11 +301,27 @@ function thrown(context: MatcherContext, value: unknown) {
 }
 
 export const snapshotMatchers = {
+  /**
+   * Matches the received value against a named external snapshot.
+   * @param this Receiver value used as the function context.
+   * @param value Value being processed.
+   * @param properties Expected object properties to compare or merge.
+   * @param hint Optional label hint for the snapshot.
+   * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+   */
   toMatchSnapshot(this: MatcherContext, value: unknown, properties?: object | string, hint?: string) {
     if (properties && typeof properties === 'object') value = applyProperties(this, value, properties)
 
     return snapshot(value, typeof properties === 'string' ? properties : hint, this.isNot)
   },
+  /**
+   * Matches the received value against an inline snapshot string.
+   * @param this Receiver value used as the function context.
+   * @param value Value being processed.
+   * @param properties Expected object properties to compare or merge.
+   * @param expected Expected value used for comparison.
+   * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+   */
   toMatchInlineSnapshot(this: MatcherContext, value: unknown, properties?: object | string, expected?: string) {
     if (properties && typeof properties === 'object') value = applyProperties(this, value, properties)
 
@@ -238,16 +332,37 @@ export const snapshotMatchers = {
       this.isNot ?? false,
     )
   },
+  /**
+   * Matches a thrown error or rejection against an external snapshot.
+   * @param this Receiver value used as the function context.
+   * @param value Value being processed.
+   * @param hint Optional label hint for the snapshot.
+   * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+   */
   toThrowErrorMatchingSnapshot(this: MatcherContext, value: unknown, hint?: string) {
     return snapshot(thrown(this, value), hint, this.isNot)
   },
+  /**
+   * Matches a thrown error or rejection against an inline snapshot.
+   * @param this Receiver value used as the function context.
+   * @param value Value being processed.
+   * @param expected Expected value used for comparison.
+   * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+   */
   toThrowErrorMatchingInlineSnapshot(this: MatcherContext, value: unknown, expected?: string) {
     return inline(thrown(this, value), expected, 'toThrowErrorMatchingInlineSnapshot', this.isNot ?? false)
   },
+  /**
+   * Matches or updates a snapshot stored in a separate file.
+   * @param this Receiver value used as the function context.
+   * @param value Value being processed.
+   * @param path Filesystem path to inspect or load.
+   * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
+   */
   toMatchFileSnapshot(this: MatcherContext, value: unknown, path: string) {
-    const { state } = useState()
+    const { state } = getSnapshotContext()
     const file = resolve(dirname(state.file), path)
-    const actual = typeof value === 'string' ? value : print(value)
+    const actual = typeof value === 'string' ? value : printSnapshotValue(value)
 
     if (state.update && !this.isNot) {
       const pending = state.files.get(file)
@@ -256,7 +371,7 @@ export const snapshotMatchers = {
 
       state.files.set(file, actual)
 
-      return compare(actual, actual, path)
+      return createSnapshotResult(actual, actual, path)
     }
 
     let expected: string | undefined
@@ -264,13 +379,14 @@ export const snapshotMatchers = {
     try {
       expected = readFileSync(file, 'utf8')
     } catch (error) {
-      if (!missing(error)) throw error
+      if (!isMissingFileError(error)) throw error
     }
 
-    return compare(actual, expected, path)
+    return createSnapshotResult(actual, expected, path)
   },
 }
 
+/** Writes changed external, inline, and file snapshots to disk. */
 export async function saveSnapshots() {
   if (!state?.update) return
   if (state.inline.length) await updateInline(state)

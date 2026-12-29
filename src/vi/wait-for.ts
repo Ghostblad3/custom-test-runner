@@ -1,6 +1,10 @@
+/** Polling controls for `vi.waitFor`. */
 export interface WaitForOptions {
+  /** Delay between callback attempts, in milliseconds (default: 50). */
   interval?: number
+  /** Maximum polling duration, in milliseconds (default: 1000). */
   timeout?: number
+  /** Message used when polling times out. */
   message?: string
 }
 
@@ -10,7 +14,15 @@ const realClearTimeout = globalThis.clearTimeout
 const realSetInterval = globalThis.setInterval
 const realClearInterval = globalThis.clearInterval
 
-/** Repeatedly checks a callback using real polling timers, optionally advancing a fake clock. */
+/**
+ * Repeatedly checks a callback using real polling timers, optionally advancing a fake clock.
+ * @param callback Attempted until it resolves or the polling timeout expires.
+ * @param options Poll interval, timeout, and optional timeout message.
+ * @param advanceClock Whether to advance the fake clock by one interval per attempt.
+ * @param advance Advances the fake clock when `advanceClock` is enabled.
+ * @returns A promise for the callback's resolved value.
+ * @throws {RangeError} If the polling interval or timeout is negative or not finite.
+ */
 export function waitForResult<T>(
   callback: () => T,
   options: WaitForOptions,
@@ -30,6 +42,10 @@ export function waitForResult<T>(
     let pending = false
     let last: { error: unknown } | undefined
 
+    /**
+     * Runs one callback attempt and records rejection for the timeout message.
+     * @returns Nothing.
+     */
     function check() {
       try {
         if (advanceClock) advance(interval)

@@ -38,7 +38,13 @@ const signature = [
   vite.ssrImportMetaKey,
 ].join(',')
 
-function namespaceOf(value: unknown, defaultExport: unknown = value): Namespace {
+/**
+ * Copies an object's enumerable values into an ESM-shaped namespace.
+ * @param value Value being processed.
+ * @param defaultExport Value to expose as the default export.
+ * @returns The Namespace produced by createNamespace.
+ */
+function createNamespace(value: unknown, defaultExport: unknown = value): Namespace {
   const namespace: Namespace = Object.create(null)
 
   for (const key of Object.keys(Object(value))) namespace[key] = Reflect.get(Object(value), key)
@@ -48,7 +54,13 @@ function namespaceOf(value: unknown, defaultExport: unknown = value): Namespace 
   return namespace
 }
 
-function exportAll(target: Namespace, source: Namespace) {
+/**
+ * Adds live named exports from a source namespace without replacing existing exports.
+ * @param target Destination object or runtime target to update.
+ * @param source Source text or object to transform.
+ * @returns The value returned by this function (void).
+ */
+function copyNamedExports(target: Namespace, source: Namespace) {
   for (const key of Object.keys(source)) {
     if (key === 'default' || key in target) continue
 
@@ -56,7 +68,12 @@ function exportAll(target: Namespace, source: Namespace) {
   }
 }
 
-function createRegistry(options: WorkerOptions) {
+/**
+ * Creates the module registry, CommonJS loader, and VM context for one worker.
+ * @param options Settings that control this operation.
+ * @returns The value returned by this function ({ load: (id: string, parent: string) => Promise<Module>; importEntry: (id: string, parent: string) => Promise<Namespace>; compile: (id: string, code: string, signature: string) => (...args: unknown[]) => Promise<void>; }).
+ */
+function createVmRegistry(options: WorkerOptions) {
   const context = createContext(constants.DONT_CONTEXTIFY)
   // ESM entries are plain namespace objects. A SourceTextModule would pin its context for the life of the process.
   const entries = new Map<string, EsmEntry>()
@@ -87,6 +104,11 @@ function createRegistry(options: WorkerOptions) {
   context.global = context
   context.console = console
   context.TextEncoder = class extends TextEncoder {
+    /**
+     * encode.
+     * @param input Input module specifier, source, or value.
+     * @returns The value returned by this function (any).
+     */
     override encode(input?: string) {
       return new context.Uint8Array(super.encode(input))
     }
@@ -106,19 +128,32 @@ function createRegistry(options: WorkerOptions) {
     return clone
   }
 
-  function execute(mod: NodeJS.Module, script: Script, filename: string) {
+  /**
+   * Runs a compiled CommonJS wrapper inside the worker's VM context.
+   * @param mod Node module object being loaded.
+   * @param script Compiled script to execute.
+   * @param filename Source file path associated with the operation.
+   * @returns The value returned by this function (void).
+   */
+  function runCommonJsScript(mod: NodeJS.Module, script: Script, filename: string) {
     const wrapper = script.runInContext(context)
 
     wrapper.call(mod.exports, mod.exports, mod.require, mod, filename, dirname(filename))
   }
 
-  function loadJavaScript(mod: NodeJS.Module, filename: string) {
+  /**
+   * Loads JavaScript through native require or the VM CommonJS compiler.
+   * @param mod Node module object being loaded.
+   * @param filename Source file path associated with the operation.
+   * @returns The value returned by this function (void).
+   */
+  function loadJavaScriptModule(mod: NodeJS.Module, filename: string) {
     if (options.vmNative && isEsmFile(filename, pathToFileURL(filename).href)) mod.exports = hostRequire(filename)
-    else execute(mod, compileCommonJsScript(filename, options.domBundle), filename)
+    else runCommonJsScript(mod, compileCommonJsScript(filename, options.domBundle), filename)
   }
 
   const extensions: NodeJS.RequireExtensions = {
-    '.js': loadJavaScript,
+    '.js': loadJavaScriptModule,
     '.json': (mod, filename) => {
       mod.exports = context.JSON.parse(readFileSync(filename, 'utf8'))
     },
@@ -130,15 +165,31 @@ function createRegistry(options: WorkerOptions) {
   }
 
   class LocalModule extends CommonJsModule {
-    static createRequire = localRequire
+    static createRequire = createLocalRequire
 
+    /**
+     * _compile.
+     * @param code Source code being compiled or transformed.
+     * @param filename Source file path associated with the operation.
+     * @returns The value returned by this function (void).
+     */
     _compile(code: string, filename: string) {
-      execute(this, compileCommonJsScript(filename, options.domBundle, code), filename)
+      runCommonJsScript(this, compileCommonJsScript(filename, options.domBundle, code), filename)
     }
   }
 
-  function localRequire(parent: string | URL): NodeJS.Require {
+  /**
+   * Creates a require function whose CommonJS modules execute in this VM context.
+   * @param parent Parent module, suite, or URL used for lookup.
+   * @returns The NodeJS.Require produced by createLocalRequire.
+   */
+  function createLocalRequire(parent: string | URL): NodeJS.Require {
     const native = createRequire(parent)
+    /**
+     * require.
+     * @param id Module identifier or specifier being processed.
+     * @returns The unknown produced by require.
+     */
     const require = (id: string): unknown => {
       if (id === 'custom-test-runner' || (options.vitestAlias && id === 'vitest')) return entries.get(api)!.namespace
 
@@ -155,7 +206,7 @@ function createRegistry(options: WorkerOptions) {
 
       mod.filename = filename
       mod.exports = new context.Object()
-      mod.require = localRequire(filename)
+      mod.require = createLocalRequire(filename)
       cache[filename] = mod
 
       try {
@@ -177,36 +228,54 @@ function createRegistry(options: WorkerOptions) {
     return Object.assign(require, native, { cache, extensions })
   }
 
-  function resolve(id: string, parent: string) {
+  /**
+   * Resolves a module ID from its parent, including the runner compatibility aliases.
+   * @param id Module identifier or specifier being processed.
+   * @param parent Parent module, suite, or URL used for lookup.
+   * @returns The value returned by this function (string).
+   */
+  function resolveModuleUrl(id: string, parent: string) {
     if (id === 'custom-test-runner' || (options.vitestAlias && id === 'vitest')) return api
 
     return import.meta.resolve(id, parent)
   }
 
   // Built-ins, host bundles and CommonJS. Returns undefined for ESM, which is evaluated in the context.
-  function valueNamespace(url: string): Namespace | undefined {
-    if (url === viteRunner) return namespaceOf(vite)
-    if (url === rolldownUtils) return namespaceOf(hostRequire('rolldown/utils'))
+  /**
+   * Loads host-provided CommonJS or builtin modules into namespace form when possible.
+   * @param url Module URL used for lookup or evaluation.
+   * @returns The Namespace | undefined produced by getHostNamespace.
+   */
+  function getHostNamespace(url: string): Namespace | undefined {
+    if (url === viteRunner) return createNamespace(vite)
+    if (url === rolldownUtils) return createNamespace(hostRequire('rolldown/utils'))
     // happy-dom shares prototypes across windows, so its loader is evaluated in each realm instead.
-    if (url === dom && options.environment !== 'happy-dom') return namespaceOf(environment)
+    if (url === dom && options.environment !== 'happy-dom') return createNamespace(environment)
     if (isBuiltin(url)) {
       const builtin = hostRequire(url)
 
-      if (url === 'node:util') return namespaceOf(util)
+      if (url === 'node:util') return createNamespace(util)
       if (url === 'node:module')
-        return namespaceOf({ ...builtin, Module: LocalModule, createRequire: localRequire }, LocalModule)
+        return createNamespace({ ...builtin, Module: LocalModule, createRequire: createLocalRequire }, LocalModule)
 
-      return namespaceOf(builtin)
+      return createNamespace(builtin)
     }
 
     const filename = fileURLToPath(url)
 
     if (isEsmFile(filename, url)) return undefined
 
-    return namespaceOf(localRequire(url)(filename))
+    return createNamespace(createLocalRequire(url)(filename))
   }
 
-  async function evaluateEsm(url: string, filename: string, entry: EsmEntry) {
+  /**
+   * Transforms and evaluates an ESM file in the VM context, updating its live namespace.
+   * @param url Module URL used for lookup or evaluation.
+   * @param filename Source file path associated with the operation.
+   * @param entry Suite or test entry being processed.
+   * @returns The value returned by this function (Promise<void>).
+   */
+  async function evaluateEsmModule(url: string, filename: string, entry: EsmEntry) {
     // Vite's SSR transform rewrites imports and exports into calls the registry supplies, so the module runs
     // as a Script like any other code here. Loading it with SourceTextModule instead pins its context.
     const { moduleRunnerTransform } = await import('vite')
@@ -216,22 +285,33 @@ function createRegistry(options: WorkerOptions) {
     if (!transformed) throw new Error(`Cannot transform ${url}`)
 
     const { namespace } = entry
-    const execute = compileModule(context, url, transformed.code, signature)
+    const runModule = compileModule(context, url, transformed.code, signature)
 
     entry.started = true
-    await execute(
-      (id: string) => importNamespace(resolve(id, url), false),
-      (id: string) => Promise.resolve(importNamespace(resolve(id, url), true)),
+    await runModule(
+      (id: string) => importModuleNamespace(resolveModuleUrl(id, url), false),
+      (id: string) => Promise.resolve(importModuleNamespace(resolveModuleUrl(id, url), true)),
       namespace,
-      (source: Namespace) => exportAll(namespace, source),
+      (source: Namespace) => copyNamedExports(namespace, source),
       (name: string, getter: () => unknown) => {
         Object.defineProperty(namespace, name, { enumerable: true, configurable: true, get: getter })
       },
-      { url, filename, dirname: dirname(filename), main: false, resolve: (id: string) => resolve(id, url) },
+      /**
+       * resolve.
+       * @param id Module identifier or specifier being processed.
+       * @returns The value produced by this function.
+       */
+      { url, filename, dirname: dirname(filename), main: false, resolve: (id: string) => resolveModuleUrl(id, url) },
     )
   }
 
-  function esmEntry(url: string, filename: string): EsmEntry {
+  /**
+   * Returns a cached ESM entry or starts evaluating a new one.
+   * @param url Module URL used for lookup or evaluation.
+   * @param filename Source file path associated with the operation.
+   * @returns The EsmEntry produced by getOrCreateEsmEntry.
+   */
+  function getOrCreateEsmEntry(url: string, filename: string): EsmEntry {
     const found = entries.get(url)
 
     if (found) return found
@@ -239,7 +319,7 @@ function createRegistry(options: WorkerOptions) {
     const entry: EsmEntry = { namespace: Object.create(null), started: false, evaluating: true }
 
     entries.set(url, entry)
-    entry.evaluation = evaluateEsm(url, filename, entry).then(
+    entry.evaluation = evaluateEsmModule(url, filename, entry).then(
       () => {
         entry.evaluating = false
       },
@@ -256,7 +336,13 @@ function createRegistry(options: WorkerOptions) {
 
   // A static import of a module whose body is already running is an import cycle: return its partial namespace,
   // as ESM does, rather than waiting on the module that is waiting on us.
-  function importNamespace(url: string, dynamic: boolean): Namespace | Promise<Namespace> {
+  /**
+   * Imports a namespace, returning partial exports for active static import cycles.
+   * @param url Module URL used for lookup or evaluation.
+   * @param dynamic Whether the import is dynamic.
+   * @returns The Namespace | Promise<Namespace> produced by importModuleNamespace.
+   */
+  function importModuleNamespace(url: string, dynamic: boolean): Namespace | Promise<Namespace> {
     const known = values.get(url)
 
     if (known) return known
@@ -264,7 +350,7 @@ function createRegistry(options: WorkerOptions) {
     let entry = entries.get(url)
 
     if (!entry) {
-      const value = valueNamespace(url)
+      const value = getHostNamespace(url)
 
       if (value) {
         values.set(url, value)
@@ -272,7 +358,7 @@ function createRegistry(options: WorkerOptions) {
         return value
       }
 
-      entry = esmEntry(url, fileURLToPath(url))
+      entry = getOrCreateEsmEntry(url, fileURLToPath(url))
     }
 
     if (!dynamic && entry.started && entry.evaluating) return entry.namespace
@@ -280,16 +366,28 @@ function createRegistry(options: WorkerOptions) {
     return entry.evaluation!.then(() => entry.namespace)
   }
 
-  function importEntry(id: string, parent: string): Promise<Namespace> {
-    return Promise.resolve(importNamespace(resolve(id, parent), true))
+  /**
+   * Imports a module entry from a parent URL and resolves its namespace.
+   * @param id Module identifier or specifier being processed.
+   * @param parent Parent module, suite, or URL used for lookup.
+   * @returns The Promise<Namespace> produced by importVmEntry.
+   */
+  function importVmEntry(id: string, parent: string): Promise<Namespace> {
+    return Promise.resolve(importModuleNamespace(resolveModuleUrl(id, parent), true))
   }
 
-  function load(id: string, parent: string): Promise<Module> {
-    const url = resolve(id, parent)
+  /**
+   * Loads a module through Node's VM Module API for dynamic import handling.
+   * @param id Module identifier or specifier being processed.
+   * @param parent Parent module, suite, or URL used for lookup.
+   * @returns The Promise<Module> produced by loadVmModule.
+   */
+  function loadVmModule(id: string, parent: string): Promise<Module> {
+    const url = resolveModuleUrl(id, parent)
     let pending = loads.get(url)
 
     if (!pending) {
-      pending = Promise.resolve(importNamespace(url, true)).then(async (namespace) => {
+      pending = Promise.resolve(importModuleNamespace(url, true)).then(async (namespace) => {
         const mod = new SyntheticModule(
           Object.keys(namespace),
           function () {
@@ -311,13 +409,23 @@ function createRegistry(options: WorkerOptions) {
     return pending
   }
 
-  return { load, importEntry, compile: compileModule.bind(null, context) }
+  return { load: loadVmModule, importEntry: importVmEntry, compile: compileModule.bind(null, context) }
 }
 
 // Native bindings can check VM regex literals against the worker's constructor. The worker is terminated, not reused.
+/**
+ * Makes VM-created regular expressions pass host native RegExp instance checks.
+ * @returns Nothing.
+ */
 function patchRegExp() {
   Object.defineProperty(RegExp, Symbol.hasInstance, {
     configurable: true,
+    /**
+     * value.
+     * @param this Receiver value used as the function context.
+     * @param value Value being processed.
+     * @returns The value returned by this function (boolean).
+     */
     value(this: typeof RegExp, value: unknown) {
       return (this === RegExp && types.isRegExp(value)) || Function.prototype[Symbol.hasInstance].call(this, value)
     },
@@ -327,11 +435,14 @@ function patchRegExp() {
 /**
  * One VM context for the whole worker (`isolate: false` with `vm: true`): setup files and dependencies load once and
  * files share globals and modules, as they do outside a VM, but none of it runs on the worker's own globals.
+ * @param options Settings that control this operation.
+ * @param request Callback used to request module information from the parent.
+ * @returns The value returned by this function (Promise<{ run: (file: string) => Promise<import("./runner.js").TestResult[]>; close: () => Promise<void>; }>).
  */
 export async function createSharedRuntime(options: WorkerOptions, request: Parameters<typeof createRuntime>[1]) {
   if (options.vmNative) patchRegExp()
 
-  const { load, importEntry, compile } = createRegistry(options)
+  const { load, importEntry, compile } = createVmRegistry(options)
   const instance = await dynamicImportScope.run(load, async () => {
     const { createRuntime } = (await importEntry(
       runtime,
@@ -342,6 +453,11 @@ export async function createSharedRuntime(options: WorkerOptions, request: Param
   })
 
   return {
+    /**
+     * run.
+     * @param file Test or configuration file path being processed.
+     * @returns Returns a value of type Promise<import("./runner.js").TestResult[]>.
+     */
     run: (file: string) => dynamicImportScope.run(load, () => instance.run(file)),
     close: () => dynamicImportScope.run(load, () => instance.close()),
   }

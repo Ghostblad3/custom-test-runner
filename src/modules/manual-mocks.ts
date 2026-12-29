@@ -4,6 +4,13 @@ import { basename, dirname, extname, isAbsolute, resolve } from 'node:path'
 const extensions = ['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx', '.json']
 const extensionSet = new Set(extensions)
 
+/**
+ * Finds a module file or index file below a candidate manual mock base path.
+ * @param base Base path used to locate candidate files.
+ * @param extension File extension to try.
+ * @param native Whether native module resolution should be used.
+ * @returns The value returned by this function (string | undefined).
+ */
 function findInBase(base: string, extension: string, native: boolean) {
   const preferred = extensionSet.has(extension) && (!native || (extension !== '.tsx' && extension !== '.jsx'))
 
@@ -34,6 +41,14 @@ function findInBase(base: string, extension: string, native: boolean) {
   }
 }
 
+/**
+ * Resolves the manual mock file corresponding to an imported module.
+ * @param root Project root directory used for resolving files.
+ * @param id Module identifier or specifier being processed.
+ * @param actual Received value being checked.
+ * @param native Whether native module resolution should be used.
+ * @returns The value returned by this function (string | undefined).
+ */
 export function findManualMock(root: string, id: string, actual: string, native = false) {
   const bare =
     !isAbsolute(id) &&
@@ -51,6 +66,7 @@ export function findManualMock(root: string, id: string, actual: string, native 
   }
 }
 
+/** Creates a manual mock resolver that caches both found and missing paths. */
 export function createManualMockFinder() {
   const cache = new Map<string, string | null>()
 

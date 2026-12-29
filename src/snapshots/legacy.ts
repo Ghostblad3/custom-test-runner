@@ -1,5 +1,11 @@
 import type { Expression, Pattern, PrivateIdentifier, Program } from 'acorn'
 
+/**
+ * Parses the supported static assignments from a legacy Vitest snapshot file.
+ * @param source Source text or object to transform.
+ * @param path Filesystem path to inspect or load.
+ * @returns The Promise<Map<string, string>> produced by parseLegacySnapshots.
+ */
 export async function parseLegacySnapshots(source: string, path: string): Promise<Map<string, string>> {
   const { parse } = await import('acorn')
   const entries = new Map<string, string>()
@@ -24,8 +30,8 @@ export async function parseLegacySnapshots(source: string, path: string): Promis
         left.object.type === 'Identifier' &&
         left.object.name === 'exports'
       ) {
-        const key = readSnapshotString(left.property)
-        const value = readSnapshotString(right)
+        const key = readStaticSnapshotString(left.property)
+        const value = readStaticSnapshotString(right)
 
         if (key !== undefined && value !== undefined && !entries.has(key)) {
           entries.set(key, value.startsWith('\n') && value.endsWith('\n') ? value.slice(1, -1) : value)
@@ -40,7 +46,12 @@ export async function parseLegacySnapshots(source: string, path: string): Promis
   return entries
 }
 
-function readSnapshotString(node: Expression | Pattern | PrivateIdentifier): string | undefined {
+/**
+ * Reads a string literal or interpolation-free template literal from an AST node.
+ * @param node Syntax tree node being inspected.
+ * @returns The string | undefined produced by readStaticSnapshotString.
+ */
+function readStaticSnapshotString(node: Expression | Pattern | PrivateIdentifier): string | undefined {
   if (node.type === 'Literal' && typeof node.value === 'string') return node.value
   if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
     return node.quasis[0]?.value.cooked ?? undefined

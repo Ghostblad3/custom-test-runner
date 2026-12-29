@@ -26,7 +26,14 @@ interface ExecutionOptions {
   hookTimeout: number
 }
 
-/** Runs all test files with a bounded worker pool and closes the Vite server afterward. */
+/**
+ * Runs all test files with a bounded worker pool and closes the Vite server afterward.
+ * @param server Vite server configuration.
+ * @param files Test file paths to process.
+ * @param options Settings that control this operation.
+ * @param prewarmed Already started worker available for reuse.
+ * @returns The Promise<TestResult[][]> produced by runTestFiles.
+ */
 export async function runTestFiles(
   server: ViteDevServer,
   files: string[],
@@ -50,6 +57,11 @@ export async function runTestFiles(
     let next = 0
     const fileDurations: (number | undefined)[] = []
 
+    /**
+     * Builds runtime options for one worker environment, prebuilding a DOM bundle when useful.
+     * @param mode Execution mode or behavior to apply.
+     * @returns The value returned by this function (Promise<{ root: string; environment: Environment; environmentOptions: Partial<Record<"jsdom" | "happy-dom", Record<string, unknown>>> | undefined; setup: string[]; globals: boolean; restoreMocks: boolean; clearMocks: boolean; vitestAlias: boolean; isolate: boolean; vmNative: boolean | undefined; vm: boolean; update: boolean; name: string | undefined; shuffle: number | undefined; testTimeout: number; hookTimeout: number; } | { domBundle: string | null; root: string; environment: Environment; environmentOptions: Partial<Record<"jsdom" | "happy-dom", Record<string, unknown>>> | undefined; setup: string[]; globals: boolean; restoreMocks: boolean; clearMocks: boolean; vitestAlias: boolean; isolate: boolean; vmNative: boolean | undefined; vm: boolean; update: boolean; name: string | undefined; shuffle: number | undefined; testTimeout: number; hookTimeout: number; }>).
+     */
     async function workerOptions(mode: Environment) {
       const settings = createWorkerOptions(options, mode)
 
@@ -80,6 +92,11 @@ export async function runTestFiles(
     // schedule; deeper lookahead gave no further gain.
     const warmAhead = 3
     const warmed = new Set<number>()
+    /**
+     * warm.
+     * @param index Zero-based position in the containing list.
+     * @returns The value produced by this function.
+     */
     const warm = (index: number) => {
       if (index >= files.length || warmed.has(index)) return
       warmed.add(index)
@@ -106,6 +123,10 @@ export async function runTestFiles(
     const lists = options.isolate === false ? plan : undefined
     const pool = Array.from({ length: width }, async (_, slot) => {
       let cursor = slot
+      /**
+       * take next.
+       * @returns The number | undefined produced by takeNext.
+       */
       const takeNext = (): number | undefined => {
         if (options.isolate !== false) return next < files.length ? next++ : undefined
         if (lists) return lists[slot].shift()
@@ -122,6 +143,11 @@ export async function runTestFiles(
       // instead of respawning a worker (and re-loading its DOM bundle and modules) on every switch.
       const workers = new Map<Environment, ReturnType<typeof createFileWorker>>()
 
+      /**
+       * Closes and removes the worker cached for one environment.
+       * @param mode Execution mode or behavior to apply.
+       * @returns The Promise<void> produced by closeWorker.
+       */
       async function closeWorker(mode: Environment): Promise<void> {
         const previous = workers.get(mode)
 
@@ -201,7 +227,12 @@ export async function runTestFiles(
   }
 }
 
-/** Converts CLI settings into the structured data expected by each worker. */
+/**
+ * Converts CLI settings into the structured data expected by each worker.
+ * @param options Settings that control this operation.
+ * @param environment Runtime environment to select or configure.
+ * @returns The value returned by this function ({ root: string; environment: Environment; environmentOptions: Partial<Record<"jsdom" | "happy-dom", Record<string, unknown>>> | undefined; setup: string[]; globals: boolean; restoreMocks: boolean; clearMocks: boolean; vitestAlias: boolean; isolate: boolean; vmNative: boolean | undefined; vm: boolean; update: boolean; name: string | undefined; shuffle: number | undefined; testTimeout: number; hookTimeout: number; }).
+ */
 function createWorkerOptions(options: ExecutionOptions, environment: Environment) {
   return {
     root: options.root,
