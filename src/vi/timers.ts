@@ -1,4 +1,4 @@
-import { type Clock,install,withGlobal } from '@sinonjs/fake-timers'
+import { type Clock, install, withGlobal } from '@sinonjs/fake-timers'
 import { syncBuiltinESMExports } from 'node:module'
 
 type TimerOptions = NonNullable<Parameters<typeof install>[0]>
@@ -30,8 +30,7 @@ export function createTimerApi() {
   return {
     useFakeTimers(options?: FakeTimersOptions): void {
       if (!timers) {
-        const { toFake, toNotFake, fakeNodeBuiltins = false, now = realDate.now(), ...rest } =
-          options ?? {}
+        const { toFake, toNotFake, fakeNodeBuiltins = false, now = realDate.now(), ...rest } = options ?? {}
 
         if (toFake && toNotFake) throw new TypeError('toFake and toNotFake cannot be used together')
 
@@ -40,14 +39,10 @@ export function createTimerApi() {
           : {
               ...rest,
               now,
-              toNotFake: [
-                ...new Set<FakeMethod>(['nextTick', 'queueMicrotask', ...(toNotFake ?? [])]),
-              ],
+              toNotFake: [...new Set<FakeMethod>(['nextTick', 'queueMicrotask', ...(toNotFake ?? [])])],
             }
         // React and other libraries may schedule through node:timers rather than globals.
-        const installTimers = fakeNodeBuiltins
-          ? install
-          : withGlobal(new Proxy(globalThis, {})).install
+        const installTimers = fakeNodeBuiltins ? install : withGlobal(new Proxy(globalThis, {})).install
 
         timers = installTimers(timerConfig)
         timersPatchNodeBuiltins = fakeNodeBuiltins

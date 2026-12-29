@@ -13,8 +13,7 @@ export async function discoverTestFiles(
   filters: string[],
   dir?: string,
 ): Promise<string[]> {
-  const configuredExcludes =
-    typeof extraExclude === 'string' ? [extraExclude] : extraExclude ?? []
+  const configuredExcludes = typeof extraExclude === 'string' ? [extraExclude] : (extraExclude ?? [])
   const exclude = picomatch([...defaultExclude, ...configuredExcludes], { dot: true })
   // `dir` (Vitest's test.dir) limits the search; include, exclude and filters match project-root paths.
   const base = dir ? resolve(root, dir) : root
@@ -33,8 +32,7 @@ export async function discoverTestFiles(
 
     if (
       !exclude(normalized) &&
-      (!filters.length ||
-        filters.some((filter) => normalized.includes(filter.replaceAll('\\', '/'))))
+      (!filters.length || filters.some((filter) => normalized.includes(filter.replaceAll('\\', '/'))))
     ) {
       files.push(full)
     }
@@ -44,9 +42,6 @@ export async function discoverTestFiles(
 }
 
 /** Resolves setup-file paths relative to the test root unless already absolute. */
-export function resolveSetupFiles(
-  root: string,
-  setupFiles: string | string[] | undefined,
-): string[] {
+export function resolveSetupFiles(root: string, setupFiles: string | string[] | undefined): string[] {
   return [setupFiles ?? []].flat().map((path) => (isAbsolute(path) ? path : resolve(root, path)))
 }

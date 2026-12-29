@@ -19,8 +19,9 @@ const matcherAliases = {
   toReturnWith: 'toHaveReturnedWith',
 } as const
 
-type Methods<R extends void | Promise<void>> = Matchers<R> &
-  { [K in keyof typeof matcherAliases]: Matchers<R>[(typeof matcherAliases)[K]] }
+type Methods<R extends void | Promise<void>> = Matchers<R> & {
+  [K in keyof typeof matcherAliases]: Matchers<R>[(typeof matcherAliases)[K]]
+}
 type ChaiSpies = { [K in keyof typeof chaiSpies]: (...args: unknown[]) => ChaiChain }
 type ChaiSpyProperties = {
   [K in 'called' | 'calledOnce' | 'calledTwice' | 'calledThrice']: ChaiChain
@@ -30,8 +31,7 @@ type ChaiChain = Chai.Assertion &
   ChaiSpyProperties & {
     [K in 'to' | 'be' | 'been' | 'have' | 'that' | 'and' | 'with' | 'is' | 'which']: ChaiChain
   }
-type Hybrid<R extends void | Promise<void>> = Methods<R> &
-  ChaiChain & { not: Methods<R> & ChaiChain }
+type Hybrid<R extends void | Promise<void>> = Methods<R> & ChaiChain & { not: Methods<R> & ChaiChain }
 
 interface PollOptions {
   interval?: number
@@ -78,8 +78,7 @@ function wrap(value: unknown, soft: boolean, message?: string) {
     const context = assertions.getStore()
 
     if (!soft) throw detail
-    if (!context)
-      throw new Error('expect.soft must be used inside a running test', { cause: detail })
+    if (!context) throw new Error('expect.soft must be used inside a running test', { cause: detail })
 
     context.softErrors.push(detail)
   }
@@ -101,27 +100,35 @@ function wrap(value: unknown, soft: boolean, message?: string) {
   }
 
   function asyncChain(mode: 'resolves' | 'rejects', negate = false): object {
-    return new Proxy({}, {
-      get(_, prop) {
-        if (prop === 'then') return undefined
-        if (prop === 'not') return asyncChain(mode, !negate)
+    return new Proxy(
+      {},
+      {
+        get(_, prop) {
+          if (prop === 'then') return undefined
+          if (prop === 'not') return asyncChain(mode, !negate)
 
-        return (...args: unknown[]) => run(async () => {
-          const input = mode === 'rejects' && typeof value === 'function' ? value() : value
+          return (...args: unknown[]) =>
+            run(async () => {
+              const input = mode === 'rejects' && typeof value === 'function' ? value() : value
 
-          if (!input || typeof input.then !== 'function') throw new TypeError(`Expected a promise for .${mode}`)
+              if (!input || typeof input.then !== 'function') throw new TypeError(`Expected a promise for .${mode}`)
 
-          const outcome = await Promise.resolve(input).then(
-            received => ({ mode: 'resolves', received }),
-            received => ({ mode: 'rejects', received }),
-          )
+              const outcome = await Promise.resolve(input).then(
+                (received) => ({ mode: 'resolves', received }),
+                (received) => ({ mode: 'rejects', received }),
+              )
 
-          if (outcome.mode !== mode) throw new Error(`Expected promise to ${mode.slice(0, -1)} but it ${mode === 'rejects' ? 'resolved' : 'rejected'}`, { cause: outcome.received })
+              if (outcome.mode !== mode)
+                throw new Error(
+                  `Expected promise to ${mode.slice(0, -1)} but it ${mode === 'rejects' ? 'resolved' : 'rejected'}`,
+                  { cause: outcome.received },
+                )
 
-          return invokeMatcher(String(matcherKey(prop)), outcome.received, args, negate, mode)
-        })
+              return invokeMatcher(String(matcherKey(prop)), outcome.received, args, negate, mode)
+            })
+        },
       },
-    })
+    )
   }
 
   function chain(owner: Chai.Assertion): object {
@@ -165,19 +172,20 @@ function poll(callback: () => unknown, options: PollOptions = {}) {
           key = matcherKey(key)
 
           return (...args: unknown[]) =>
-            waitForResult(async () => {
-              if (
-                key === 'toThrow' ||
-                String(key).includes('Snapshot')
-              ) {
-                throw new TypeError(`Unsupported poll matcher: ${String(key)}`)
-              }
+            waitForResult(
+              async () => {
+                if (key === 'toThrow' || String(key).includes('Snapshot')) {
+                  throw new TypeError(`Unsupported poll matcher: ${String(key)}`)
+                }
 
-              await invokeMatcher(String(key), await callback(), args, negate)
-            }, {
-              ...options,
-              message: options.message ?? `Assertion did not pass within ${options.timeout ?? 1000} ms`,
-            }, false)
+                await invokeMatcher(String(key), await callback(), args, negate)
+              },
+              {
+                ...options,
+                message: options.message ?? `Assertion did not pass within ${options.timeout ?? 1000} ms`,
+              },
+              false,
+            )
         },
       },
     )
@@ -202,8 +210,7 @@ const staticMethods = {
       asymmetricMatch(value: unknown) {
         const result = schema['~standard'].validate(value)
 
-        if (result instanceof Promise)
-          throw new Error('schemaMatching requires a synchronous validator')
+        if (result instanceof Promise) throw new Error('schemaMatching requires a synchronous validator')
 
         return !!result && typeof result === 'object' && !('issues' in result && result.issues)
       },

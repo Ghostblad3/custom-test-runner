@@ -1,6 +1,13 @@
 import type { DevEnvironment } from 'vite'
 import type { FetchFunctionOptions, FetchResult } from 'vite/module-runner'
-import type { FetchMessage, Response, WorkerCommand, WorkerCompletion, WorkerMessage, WorkerOptions } from '../runtime/protocol.js'
+import type {
+  FetchMessage,
+  Response,
+  WorkerCommand,
+  WorkerCompletion,
+  WorkerMessage,
+  WorkerOptions,
+} from '../runtime/protocol.js'
 import { type PrewarmedWorker, spawnWorker } from './prewarm.js'
 import { isAbsolute } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -24,11 +31,29 @@ const resolvedIds = new WeakMap<DevEnvironment, Map<string, Promise<string | und
 
 // Set CTR_WORKER_STATS=1 to print parent-side relay counters when the process exits.
 const stats = process.env.CTR_WORKER_STATS
-  ? { fetches: 0, fetchBytes: 0, inlineMapBytes: 0, fallbacks: 0, fallbackCacheHits: 0, fallbackMs: 0, postCount: 0, postMs: 0, resolves: 0, resolveHits: 0, fetchMsgs: 0, externalized: 0, resolveMs: 0, prefetched: 0, resolveMsgs: 0, transportBytes: 0 }
+  ? {
+      fetches: 0,
+      fetchBytes: 0,
+      inlineMapBytes: 0,
+      fallbacks: 0,
+      fallbackCacheHits: 0,
+      fallbackMs: 0,
+      postCount: 0,
+      postMs: 0,
+      resolves: 0,
+      resolveHits: 0,
+      fetchMsgs: 0,
+      externalized: 0,
+      resolveMs: 0,
+      prefetched: 0,
+      resolveMsgs: 0,
+      transportBytes: 0,
+    }
   : undefined
 if (stats) process.once('exit', () => console.error(`[ctr-worker-stats] ${JSON.stringify(stats)}`))
 
-const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: string | null }> => 'code' in value && value.code != null && !!value.id
+const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: string | null }> =>
+  'code' in value && value.code != null && !!value.id
 
 /** Creates a worker that runs test files and relays Vite module requests to the parent. */
 export function createFileWorker(
@@ -38,7 +63,7 @@ export function createFileWorker(
   prewarmed?: PrewarmedWorker,
 ) {
   const external = environment.config.resolve.external
-  const worker = options.vm ? spawnWorker(undefined, true) : prewarmed?.take() ?? spawnWorker()
+  const worker = options.vm ? spawnWorker(undefined, true) : (prewarmed?.take() ?? spawnWorker())
   let pending: { resolve(value: WorkerCompletion): void; reject(error: Error): void } | undefined
   let failure: Error | undefined
   let closed = false
@@ -65,8 +90,10 @@ export function createFileWorker(
 
   // Prepares one fetch result for the worker: externalizes the runtime and CommonJS files, and hoists mock calls.
   function relay(value: FetchResult): FetchResult {
-    if ('file' in value && value.file?.replaceAll('\\', '/') === runtimePath) return { externalize: runtimeUrl.href, type: 'module' }
-    if ('file' in value && value.file && /\.(?:cjs|cts)$/.test(value.file)) return { externalize: pathToFileURL(value.file).href, type: 'commonjs' }
+    if ('file' in value && value.file?.replaceAll('\\', '/') === runtimePath)
+      return { externalize: runtimeUrl.href, type: 'module' }
+    if ('file' in value && value.file && /\.(?:cjs|cts)$/.test(value.file))
+      return { externalize: pathToFileURL(value.file).href, type: 'commonjs' }
     if (!('code' in value) || value.code == null) return value
 
     let result = value
@@ -143,14 +170,16 @@ export function createFileWorker(
 
           if (sentResolutions.has(key)) continue
           sentResolutions.add(key)
-          resolving.push(resolveLookup(id, importer).then(
-            (resolved) => (resolved === undefined ? undefined : [key, resolved]),
-            () => {
-              sentResolutions.delete(key)
+          resolving.push(
+            resolveLookup(id, importer).then(
+              (resolved) => (resolved === undefined ? undefined : [key, resolved]),
+              () => {
+                sentResolutions.delete(key)
 
-              return undefined
-            },
-          ))
+                return undefined
+              },
+            ),
+          )
         }
 
         const node = environment.moduleGraph.getModuleById(parent.id)
@@ -166,18 +195,22 @@ export function createFileWorker(
       budget -= urls.length
 
       const fetchOptions = { ...options, cached: false }
-      const fetched = await Promise.all(urls.map(([url, importer]) =>
-        environment.fetchModule(url, importer, fetchOptions).then(
-          (value): [string, FetchResult] => [url, relay(value)],
-          () => {
-            sent.delete(url)
+      const fetched = await Promise.all(
+        urls.map(([url, importer]) =>
+          environment.fetchModule(url, importer, fetchOptions).then(
+            (value): [string, FetchResult] => [url, relay(value)],
+            () => {
+              sent.delete(url)
 
-            return undefined
-          },
+              return undefined
+            },
+          ),
         ),
-      ))
+      )
       const entries = fetched.filter((entry): entry is [string, FetchResult] => entry !== undefined)
-      const resolutions = (await Promise.all(resolving)).filter((entry): entry is [string, string] => entry !== undefined)
+      const resolutions = (await Promise.all(resolving)).filter(
+        (entry): entry is [string, string] => entry !== undefined,
+      )
 
       frontier = []
       for (const [, value] of entries) if (hasCode(value)) frontier.push(value)
@@ -195,10 +228,11 @@ export function createFileWorker(
     let value: FetchResult
     if (message.id === 'custom-test-runner' || (options.vitestAlias && message.id === 'vitest')) {
       value = { externalize: runtimeUrl.href, type: 'module' }
-    } else if (message.id.startsWith('file://') && (
-      (Array.isArray(external) && external.includes(message.id)) ||
-      (options.vitestAlias && new URL(message.id).pathname.endsWith('.mjs'))
-    )) {
+    } else if (
+      message.id.startsWith('file://') &&
+      ((Array.isArray(external) && external.includes(message.id)) ||
+        (options.vitestAlias && new URL(message.id).pathname.endsWith('.mjs')))
+    ) {
       // Explicit native entry points do not need an SSR transform.
       value = { externalize: message.id, type: 'module' }
     } else {

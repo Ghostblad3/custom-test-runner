@@ -6,4 +6,3 @@ export interface RunOptions {
   clearMocks: boolean
   shuffle?: number
 }
-

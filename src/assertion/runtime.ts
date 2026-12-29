@@ -16,7 +16,8 @@ const utils = {
   printExpected: inspect,
   printReceived: inspect,
   stringify: inspect,
-  matcherHint: (name: string, received = 'received', expected = 'expected') => `expect(${received})${name}(${expected})`,
+  matcherHint: (name: string, received = 'received', expected = 'expected') =>
+    `expect(${received})${name}(${expected})`,
   diff: (expected: unknown, actual: unknown) => `Expected: ${inspect(expected)}\nReceived: ${inspect(actual)}`,
   EXPECTED_COLOR: String,
   RECEIVED_COLOR: String,
@@ -75,21 +76,28 @@ function asymmetricMethods(negate: boolean) {
   }
 
   return {
-    anything: () => asymmetric('Anything', value => value != null),
-    any: (type: Function) => asymmetric(`Any<${type.name}>`, value =>
-      value instanceof type || (type === Object ? typeof value === 'object' :
-        value != null && Object(value).constructor === type)),
-    objectContaining: (expected: object) => asymmetric('ObjectContaining', value => subset(value, expected)),
-    arrayContaining: (expected: unknown[]) => asymmetric('ArrayContaining', value =>
-      Array.isArray(value) && expected.every(item => value.some(entry => equals(entry, item)))),
-    arrayOf: (expected: unknown) => asymmetric('ArrayOf', value =>
-      Array.isArray(value) && value.every(entry => equals(entry, expected))),
-    stringContaining: (expected: string) => asymmetric('StringContaining', value =>
-      typeof value === 'string' && value.includes(expected)),
-    stringMatching: (expected: string | RegExp) => asymmetric('StringMatching', value =>
-      typeof value === 'string' && new RegExp(expected).test(value)),
-    closeTo: (expected: number, precision?: number) => asymmetric('CloseTo', value =>
-      typeof value === 'number' && closeTo(value, expected, precision)),
+    anything: () => asymmetric('Anything', (value) => value != null),
+    any: (type: Function) =>
+      asymmetric(
+        `Any<${type.name}>`,
+        (value) =>
+          value instanceof type ||
+          (type === Object ? typeof value === 'object' : value != null && Object(value).constructor === type),
+      ),
+    objectContaining: (expected: object) => asymmetric('ObjectContaining', (value) => subset(value, expected)),
+    arrayContaining: (expected: unknown[]) =>
+      asymmetric(
+        'ArrayContaining',
+        (value) => Array.isArray(value) && expected.every((item) => value.some((entry) => equals(entry, item))),
+      ),
+    arrayOf: (expected: unknown) =>
+      asymmetric('ArrayOf', (value) => Array.isArray(value) && value.every((entry) => equals(entry, expected))),
+    stringContaining: (expected: string) =>
+      asymmetric('StringContaining', (value) => typeof value === 'string' && value.includes(expected)),
+    stringMatching: (expected: string | RegExp) =>
+      asymmetric('StringMatching', (value) => typeof value === 'string' && new RegExp(expected).test(value)),
+    closeTo: (expected: number, precision?: number) =>
+      asymmetric('CloseTo', (value) => typeof value === 'number' && closeTo(value, expected, precision)),
   }
 }
 

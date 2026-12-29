@@ -83,8 +83,7 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
       if (!candidates) return
 
       const last = args.at(-1)
-      const replace = last?.type === 'TemplateLiteral' ||
-        (last?.type === 'Literal' && typeof last.value === 'string')
+      const replace = last?.type === 'TemplateLiteral' || (last?.type === 'Literal' && typeof last.value === 'string')
 
       candidates.push({
         start: replace ? last.start : node.end - 1,

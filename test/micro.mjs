@@ -28,24 +28,42 @@ function Counter({ label = 'Count' }) {
 }
 
 function List({ items, onSelect }) {
-  return h('ul', null, items.map((item) =>
-    h('li', { key: item.id, onClick: () => onSelect(item.id) }, h('span', null, item.name))))
+  return h(
+    'ul',
+    null,
+    items.map((item) => h('li', { key: item.id, onClick: () => onSelect(item.id) }, h('span', null, item.name))),
+  )
 }
 
 function Form({ onSubmit }) {
   const [name, setName] = React.useState('')
   const [agree, setAgree] = React.useState(false)
-  return h('form', { onSubmit: (event) => { event.preventDefault(); onSubmit({ name, agree }) } },
+  return h(
+    'form',
+    {
+      onSubmit: (event) => {
+        event.preventDefault()
+        onSubmit({ name, agree })
+      },
+    },
     h('label', null, 'Name', h('input', { value: name, onChange: (e) => setName(e.target.value) })),
-    h('label', null, 'Agree', h('input', { type: 'checkbox', checked: agree, onChange: (e) => setAgree(e.target.checked) })),
-    h('button', { type: 'submit', disabled: !name || !agree }, 'Send'))
+    h(
+      'label',
+      null,
+      'Agree',
+      h('input', { type: 'checkbox', checked: agree, onChange: (e) => setAgree(e.target.checked) }),
+    ),
+    h('button', { type: 'submit', disabled: !name || !agree }, 'Send'),
+  )
 }
 
 const Theme = React.createContext('light')
 function Themed() {
   const theme = React.useContext(Theme)
   const [ticks, setTicks] = React.useState(0)
-  React.useEffect(() => { setTicks((value) => value + 1) }, [theme])
+  React.useEffect(() => {
+    setTicks((value) => value + 1)
+  }, [theme])
   return h('p', { 'data-testid': 'theme' }, `${theme}:${ticks}`)
 }
 
@@ -64,66 +82,73 @@ async function runFile(register, expected) {
 }
 
 const benchmarks = {
-  'counter: render + click (10 tests)': () => runFile(() => {
-    for (let i = 0; i < 10; i++) {
-      test(`counter ${i}`, () => {
-        render(h(Counter))
-        const button = screen.getByRole('button', { name: 'Count: 0' })
-        fireEvent.click(button)
-        expect(button.textContent).toBe('Count: 1')
-        cleanup()
-      })
-    }
-  }, 10),
-  'list: render 200 items + query + click': () => runFile(() => {
-    test('list', () => {
-      const onSelect = vi.fn()
-      const { container } = render(h(List, { items, onSelect }))
-      expect(container.querySelectorAll('li')).toHaveLength(200)
-      fireEvent.click(screen.getByText('Item 42'))
-      expect(onSelect).toHaveBeenCalledWith(42)
-      cleanup()
-    })
-  }, 1),
-  'form: type, check, submit (5 tests)': () => runFile(() => {
-    for (let i = 0; i < 5; i++) {
-      test(`form ${i}`, () => {
-        const onSubmit = vi.fn()
-        render(h(Form, { onSubmit }))
-        const send = screen.getByRole('button', { name: 'Send' })
-        expect(send.disabled).toBe(true)
-        fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } })
-        fireEvent.click(screen.getByLabelText('Agree'))
-        fireEvent.click(send)
-        expect(onSubmit).toHaveBeenCalledWith({ name: 'Ada', agree: true })
-        cleanup()
-      })
-    }
-  }, 5),
-  'rerender + context + effects (5 tests)': () => runFile(() => {
-    for (let i = 0; i < 5; i++) {
-      test(`theme ${i}`, () => {
-        const { rerender } = render(h(Theme.Provider, { value: 'light' }, h(Themed)))
-        expect(screen.getByTestId('theme').textContent).toBe('light:1')
-        rerender(h(Theme.Provider, { value: 'dark' }, h(Themed)))
-        expect(scoped(document.body).getByTestId('theme').textContent).toBe('dark:2')
-        cleanup()
-      })
-    }
-  }, 5),
-  'describe + beforeEach + 20 render tests': () => runFile(() => {
-    describe('suite', () => {
-      let label
-      beforeEach(() => { label = 'Total' })
-      for (let i = 0; i < 20; i++) {
-        test(`case ${i}`, () => {
-          render(h(Counter, { label }))
-          expect(screen.getByText('Total: 0')).toBeTruthy()
+  'counter: render + click (10 tests)': () =>
+    runFile(() => {
+      for (let i = 0; i < 10; i++) {
+        test(`counter ${i}`, () => {
+          render(h(Counter))
+          const button = screen.getByRole('button', { name: 'Count: 0' })
+          fireEvent.click(button)
+          expect(button.textContent).toBe('Count: 1')
           cleanup()
         })
       }
-    })
-  }, 20),
+    }, 10),
+  'list: render 200 items + query + click': () =>
+    runFile(() => {
+      test('list', () => {
+        const onSelect = vi.fn()
+        const { container } = render(h(List, { items, onSelect }))
+        expect(container.querySelectorAll('li')).toHaveLength(200)
+        fireEvent.click(screen.getByText('Item 42'))
+        expect(onSelect).toHaveBeenCalledWith(42)
+        cleanup()
+      })
+    }, 1),
+  'form: type, check, submit (5 tests)': () =>
+    runFile(() => {
+      for (let i = 0; i < 5; i++) {
+        test(`form ${i}`, () => {
+          const onSubmit = vi.fn()
+          render(h(Form, { onSubmit }))
+          const send = screen.getByRole('button', { name: 'Send' })
+          expect(send.disabled).toBe(true)
+          fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } })
+          fireEvent.click(screen.getByLabelText('Agree'))
+          fireEvent.click(send)
+          expect(onSubmit).toHaveBeenCalledWith({ name: 'Ada', agree: true })
+          cleanup()
+        })
+      }
+    }, 5),
+  'rerender + context + effects (5 tests)': () =>
+    runFile(() => {
+      for (let i = 0; i < 5; i++) {
+        test(`theme ${i}`, () => {
+          const { rerender } = render(h(Theme.Provider, { value: 'light' }, h(Themed)))
+          expect(screen.getByTestId('theme').textContent).toBe('light:1')
+          rerender(h(Theme.Provider, { value: 'dark' }, h(Themed)))
+          expect(scoped(document.body).getByTestId('theme').textContent).toBe('dark:2')
+          cleanup()
+        })
+      }
+    }, 5),
+  'describe + beforeEach + 20 render tests': () =>
+    runFile(() => {
+      describe('suite', () => {
+        let label
+        beforeEach(() => {
+          label = 'Total'
+        })
+        for (let i = 0; i < 20; i++) {
+          test(`case ${i}`, () => {
+            render(h(Counter, { label }))
+            expect(screen.getByText('Total: 0')).toBeTruthy()
+            cleanup()
+          })
+        }
+      })
+    }, 20),
 }
 
 async function measure(fn, budget) {

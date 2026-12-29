@@ -2,10 +2,23 @@ import { types } from 'node:util'
 import { resetConditions, resolveBehavior } from './conditions.js'
 
 import type { Callable, FunctionLike, History, Mock, Mocked, MockedFunction } from './spy-types.js'
-export type { FunctionLike, Mock, MockInstance, Mocked, MockedClass, MockedFunction, MockedObject } from './spy-types.js'
+export type {
+  FunctionLike,
+  Mock,
+  MockInstance,
+  Mocked,
+  MockedClass,
+  MockedFunction,
+  MockedObject,
+} from './spy-types.js'
 
 export function mocked<T>(value: T, options?: { shallow?: false }): Mocked<T>
-export function mocked<T>(value: T, options: { shallow: true }): T extends FunctionLike ? MockedFunction<T> : { [K in keyof T]: T[K] extends FunctionLike ? MockedFunction<T[K]> : T[K] }
+export function mocked<T>(
+  value: T,
+  options: { shallow: true },
+): T extends FunctionLike
+  ? MockedFunction<T>
+  : { [K in keyof T]: T[K] extends FunctionLike ? MockedFunction<T[K]> : T[K] }
 export function mocked(value: unknown) {
   return value
 }
@@ -85,8 +98,12 @@ export function fn(implementation?: FunctionLike): FunctionLike {
 
       if (types.isPromise(result) && !settled.has(result)) {
         result.then(
-          value => { settled.set(result, { type: 'fulfilled', value }) },
-          value => { settled.set(result, { type: 'rejected', value }) },
+          (value) => {
+            settled.set(result, { type: 'fulfilled', value })
+          },
+          (value) => {
+            settled.set(result, { type: 'rejected', value })
+          },
         )
       }
 
@@ -144,10 +161,15 @@ export function fn(implementation?: FunctionLike): FunctionLike {
       return mock
     },
     mockReset: reset,
-    mockRestore: () => { reset() },
+    mockRestore: () => {
+      reset()
+    },
     mockImplementation: (action: FunctionLike) => configure(action),
     mockImplementationOnce: (action: FunctionLike) => configure(action, true),
-    mockReturnThis: () => configure(function (this: unknown) { return this }),
+    mockReturnThis: () =>
+      configure(function (this: unknown) {
+        return this
+      }),
     mockReturnValue: (value: unknown) => configure(() => value),
     mockReturnValueOnce: (value: unknown) => configure(() => value, true),
     mockResolvedValue: (value: unknown) => configure(() => Promise.resolve(value)),
@@ -183,7 +205,11 @@ export function fn(implementation?: FunctionLike): FunctionLike {
 }
 
 export function spyOn<T extends object, K extends keyof T>(object: T, key: K, access: 'get'): Mock<() => T[K]>
-export function spyOn<T extends object, K extends keyof T>(object: T, key: K, access: 'set'): Mock<(value: T[K]) => void>
+export function spyOn<T extends object, K extends keyof T>(
+  object: T,
+  key: K,
+  access: 'set',
+): Mock<(value: T[K]) => void>
 export function spyOn<T extends object, K extends keyof T>(object: T, key: K): Mock<Extract<T[K], FunctionLike>>
 export function spyOn(object: object, key: PropertyKey, access?: 'get' | 'set') {
   const own = Object.getOwnPropertyDescriptor(object, key)

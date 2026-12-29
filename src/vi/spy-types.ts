@@ -1,7 +1,10 @@
 export type FunctionLike = (...args: never[]) => unknown
 export type Callable = (...args: unknown[]) => unknown
 type Constructor = abstract new (...args: never[]) => object
-type Result<T> = { type: 'return'; value: T } | { type: 'throw'; value: unknown } | { type: 'incomplete'; value: undefined }
+type Result<T> =
+  | { type: 'return'; value: T }
+  | { type: 'throw'; value: unknown }
+  | { type: 'incomplete'; value: undefined }
 
 export interface History<T extends FunctionLike> {
   calls: Parameters<T>[]
@@ -40,7 +43,13 @@ export interface Mock<T extends FunctionLike = Callable> extends MockInstance<T>
 }
 
 export type MockedFunction<T extends FunctionLike> = T & MockInstance<T>
-export type MockedClass<T extends Constructor> = T & MockInstance<(...args: ConstructorParameters<T>) => InstanceType<T>>
+export type MockedClass<T extends Constructor> = T &
+  MockInstance<(...args: ConstructorParameters<T>) => InstanceType<T>>
 export type MockedObject<T extends object> = { [K in keyof T]: Mocked<T[K]> } & T
-export type Mocked<T> = T extends Constructor ? MockedClass<T> : T extends FunctionLike ? MockedFunction<T> : T extends object ? MockedObject<T> : T
-
+export type Mocked<T> = T extends Constructor
+  ? MockedClass<T>
+  : T extends FunctionLike
+    ? MockedFunction<T>
+    : T extends object
+      ? MockedObject<T>
+      : T

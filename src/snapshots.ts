@@ -33,24 +33,40 @@ export async function configureSnapshots(file: string, update: boolean, vitestAl
   const path = resolve(dirname(file), '__snapshots__', `${basename(file)}.snap`)
   let original = ''
 
-  try { original = await readFile(path, 'utf8') }
-  catch (error) { if (!missing(error)) throw error }
+  try {
+    original = await readFile(path, 'utf8')
+  } catch (error) {
+    if (!missing(error)) throw error
+  }
 
   const legacy = original.startsWith('// Vitest Snapshot ')
 
-  if (legacy && !vitestAlias && !update) throw new Error(`Legacy snapshot file ${path}; run with --update to regenerate it`)
+  if (legacy && !vitestAlias && !update)
+    throw new Error(`Legacy snapshot file ${path}; run with --update to regenerate it`)
 
   const entries: unknown = original && !legacy ? JSON.parse(original) : {}
 
-  if (!entries || typeof entries !== 'object' || Array.isArray(entries)
-    || Object.values(entries).some(value => typeof value !== 'string')) {
+  if (
+    !entries ||
+    typeof entries !== 'object' ||
+    Array.isArray(entries) ||
+    Object.values(entries).some((value) => typeof value !== 'string')
+  ) {
     throw new Error(`Invalid custom-test-runner snapshot file: ${path}`)
   }
 
   state = {
-    file, path, update, vitestAlias, legacy: legacy && vitestAlias, dirty: false,
+    file,
+    path,
+    update,
+    vitestAlias,
+    legacy: legacy && vitestAlias,
+    dirty: false,
     values: legacy && vitestAlias ? await parseLegacySnapshots(original, path) : new Map(Object.entries(entries)),
-    original, counters: new Map(), inline: [], files: new Map(),
+    original,
+    counters: new Map(),
+    inline: [],
+    files: new Map(),
   }
   serializers.length = 0
 }
@@ -66,7 +82,13 @@ function useState() {
 function print(value: unknown) {
   return format(value, {
     ...(state?.vitestAlias && { escapeRegex: true, escapeString: false, printFunctionName: false }),
-    plugins: [...serializers, plugins.ReactTestComponent, plugins.ReactElement, plugins.DOMElement, plugins.DOMCollection],
+    plugins: [
+      ...serializers,
+      plugins.ReactTestComponent,
+      plugins.ReactElement,
+      plugins.DOMElement,
+      plugins.DOMCollection,
+    ],
     printBasicPrototype: false,
   })
 }
@@ -78,9 +100,10 @@ export function addSnapshotSerializer(plugin: Plugin) {
 function compare(actual: string, expected: string | undefined, label: string) {
   return {
     pass: expected === actual,
-    message: () => expected === undefined
-      ? `Missing snapshot (${label}); run with --update to write it.\nReceived:\n${actual}`
-      : `Snapshot ${label} ${expected === actual ? 'unexpectedly matched' : 'mismatched'}.\nExpected:\n${expected}\nReceived:\n${actual}`,
+    message: () =>
+      expected === undefined
+        ? `Missing snapshot (${label}); run with --update to write it.\nReceived:\n${actual}`
+        : `Snapshot ${label} ${expected === actual ? 'unexpectedly matched' : 'mismatched'}.\nExpected:\n${expected}\nReceived:\n${actual}`,
   }
 }
 
@@ -125,11 +148,15 @@ function inline(value: unknown, expected: string | undefined, method: string, ne
   const { state } = useState()
   const actual = print(value)
   const trimmed = expected?.includes('\n')
-    ? expected.trim().split('\n').map((line, index) => {
-        const indent = expected.match(/^\n([ \t]+)/)?.[1]
+    ? expected
+        .trim()
+        .split('\n')
+        .map((line, index) => {
+          const indent = expected.match(/^\n([ \t]+)/)?.[1]
 
-        return index && indent && line.startsWith(indent) ? line.slice(indent.length) : line
-      }).join('\n')
+          return index && indent && line.startsWith(indent) ? line.slice(indent.length) : line
+        })
+        .join('\n')
     : expected
 
   if (!state.update || negate || actual === trimmed) return compare(actual, trimmed, method)
@@ -181,14 +208,16 @@ function applyProperties(context: MatcherContext, actual: unknown, properties: o
 }
 
 function thrown(context: MatcherContext, value: unknown) {
-  const snapshotError = (error: unknown) =>
-    !state?.vitestAlias && error instanceof Error ? error.message : error
+  const snapshotError = (error: unknown) => (!state?.vitestAlias && error instanceof Error ? error.message : error)
 
   if (context.promise === 'rejects') return snapshotError(value)
   if (typeof value !== 'function') throw new TypeError('Expected a function or rejected promise')
 
-  try { value() }
-  catch (error) { return snapshotError(error) }
+  try {
+    value()
+  } catch (error) {
+    return snapshotError(error)
+  }
 
   throw new Error('Expected the function to throw before matching a snapshot')
 }
@@ -202,7 +231,12 @@ export const snapshotMatchers = {
   toMatchInlineSnapshot(this: MatcherContext, value: unknown, properties?: object | string, expected?: string) {
     if (properties && typeof properties === 'object') value = applyProperties(this, value, properties)
 
-    return inline(value, typeof properties === 'string' ? properties : expected, 'toMatchInlineSnapshot', this.isNot ?? false)
+    return inline(
+      value,
+      typeof properties === 'string' ? properties : expected,
+      'toMatchInlineSnapshot',
+      this.isNot ?? false,
+    )
   },
   toThrowErrorMatchingSnapshot(this: MatcherContext, value: unknown, hint?: string) {
     return snapshot(thrown(this, value), hint, this.isNot)
@@ -227,8 +261,11 @@ export const snapshotMatchers = {
 
     let expected: string | undefined
 
-    try { expected = readFileSync(file, 'utf8') }
-    catch (error) { if (!missing(error)) throw error }
+    try {
+      expected = readFileSync(file, 'utf8')
+    } catch (error) {
+      if (!missing(error)) throw error
+    }
 
     return compare(actual, expected, path)
   },
@@ -240,8 +277,11 @@ export async function saveSnapshots() {
   if (state.dirty) {
     const content = state.legacy
       ? `// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\n${[...state.values]
-        .map(([key, value]) => `exports[${JSON.stringify(key)}] = ${JSON.stringify(value.includes('\n') ? `\n${value}\n` : value)};\n`)
-        .join('\n')}`
+          .map(
+            ([key, value]) =>
+              `exports[${JSON.stringify(key)}] = ${JSON.stringify(value.includes('\n') ? `\n${value}\n` : value)};\n`,
+          )
+          .join('\n')}`
       : `${JSON.stringify(Object.fromEntries(state.values), null, 2)}\n`
 
     if (state.original !== content) {

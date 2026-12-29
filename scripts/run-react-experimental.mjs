@@ -33,7 +33,10 @@ function runApp(name, runDir) {
 
   return new Promise((resolvePromise, reject) => {
     // Same preload as the app's own "test" script, so the runner gets the compiled-JS cache too.
-    const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ./scripts/compile-cache.mjs`.trim() }
+    const env = {
+      ...process.env,
+      NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ./scripts/compile-cache.mjs`.trim(),
+    }
     const child = spawn(process.execPath, args, { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] })
     child.stdout.on('data', (chunk) => log.write(chunk))
     child.stderr.on('data', (chunk) => log.write(chunk))
@@ -43,9 +46,7 @@ function runApp(name, runDir) {
       log.end(() => {
         const text = readFileSync(logFile, 'utf8')
         const match = [...text.matchAll(SUMMARY)].at(-1)
-        const counts = match
-          ? { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] }
-          : null
+        const counts = match ? { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] } : null
         resolvePromise({ name, exitCode: code ?? 1, signal, wallSeconds, counts, logFile })
       })
     })
@@ -64,7 +65,11 @@ function printTable(results) {
     String(r.exitCode) + (r.signal ? ` (${r.signal})` : ''),
   ])
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((row) => row[i].length)))
-  const fmt = (row) => row.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()
+  const fmt = (row) =>
+    row
+      .map((cell, i) => cell.padEnd(widths[i]))
+      .join('  ')
+      .trimEnd()
   console.log('\n' + fmt(header))
   console.log(widths.map((w) => '-'.repeat(w)).join('  '))
   for (const row of rows) console.log(fmt(row))
@@ -89,7 +94,9 @@ async function main() {
     const tests = result.counts
       ? `${result.counts.passed} passed, ${result.counts.failed} failed, ${result.counts.skipped} skipped, ${result.counts.todo} todo`
       : 'no summary line (run did not finish)'
-    console.log(`[${name}] ${formatDuration(result.wallSeconds)} · ${tests} · exit ${result.exitCode}${result.signal ? ` (${result.signal})` : ''}`)
+    console.log(
+      `[${name}] ${formatDuration(result.wallSeconds)} · ${tests} · exit ${result.exitCode}${result.signal ? ` (${result.signal})` : ''}`,
+    )
     console.log(`  log: ${result.logFile}`)
   }
 

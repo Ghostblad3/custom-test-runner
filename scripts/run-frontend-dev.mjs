@@ -47,9 +47,7 @@ function runMode(name, configFile, runDir) {
       log.end(() => {
         const text = readFileSync(logFile, 'utf8')
         const match = [...text.matchAll(SUMMARY)].at(-1)
-        const counts = match
-          ? { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] }
-          : null
+        const counts = match ? { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] } : null
         resolvePromise({ name, exitCode: code ?? 1, signal, wallSeconds, counts, logFile })
       })
     })

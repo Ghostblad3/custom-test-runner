@@ -64,7 +64,5 @@ export interface WorkerPrewarm {
   root: string
   environment: Environment
 }
-export type WorkerCompletion =
-  | { kind: 'result'; results: TestResult[]; reusable: boolean }
-  | { kind: 'closed' }
+export type WorkerCompletion = { kind: 'result'; results: TestResult[]; reusable: boolean } | { kind: 'closed' }
 export type WorkerMessage = Request | WorkerCompletion | { kind: 'error'; error: string }

@@ -17,25 +17,37 @@ const filter = process.argv[2]
 const sink = { value: 0 }
 const runOptions = { testTimeout: 5000, hookTimeout: 5000, restoreMocks: false, clearMocks: false }
 
-const hoistSource = Array.from({ length: 40 }, (_, i) => `
+const hoistSource = Array.from(
+  { length: 40 },
+  (_, i) => `
   import dep${i} from './dep-${i}.js'
   vi.mock('./dep-${i}.js', () => ({ default: ${i} }))
   export const value${i} = dep${i} + ${i}
-`).join('\n')
+`,
+).join('\n')
 let hoistCounter = 0
 
-const inlineSource = Array.from({ length: 300 }, (_, i) =>
-  `test('t${i}', () => { expect(${i}).toMatchInlineSnapshot() })\n`).join('')
+const inlineSource = Array.from(
+  { length: 300 },
+  (_, i) => `test('t${i}', () => { expect(${i}).toMatchInlineSnapshot() })\n`,
+).join('')
 const tmp = await mkdtemp(join(tmpdir(), 'micro-bench-'))
 const inlineFile = join(tmp, 'sample.test.ts')
-const inlineEdits = Array.from({ length: 300 }, (_, i) =>
-  ({ line: i + 1, column: 33, method: 'toMatchInlineSnapshot', value: String(i) }))
+const inlineEdits = Array.from({ length: 300 }, (_, i) => ({
+  line: i + 1,
+  column: 33,
+  method: 'toMatchInlineSnapshot',
+  value: String(i),
+}))
 
 /** Each benchmark: fn runs one iteration (sync or async); optional setup. */
 const benchmarks = {
   'runner: collect+run 500 flat tests': async () => {
     const results = await withCollection(() => {
-      for (let i = 0; i < 500; i++) test(`t${i}`, () => { sink.value++ })
+      for (let i = 0; i < 500; i++)
+        test(`t${i}`, () => {
+          sink.value++
+        })
       return runCollected(runOptions)
     })
     if (results.length !== 500) throw new Error('unexpected result count')
@@ -44,7 +56,10 @@ const benchmarks = {
     await withCollection(() => {
       for (let s = 0; s < 20; s++) {
         describe(`suite${s}`, () => {
-          for (let t = 0; t < 25; t++) test(`t${t}`, () => { sink.value++ })
+          for (let t = 0; t < 25; t++)
+            test(`t${t}`, () => {
+              sink.value++
+            })
         })
       }
       return runCollected(runOptions)

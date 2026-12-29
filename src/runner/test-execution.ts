@@ -11,12 +11,7 @@ import { onTestFinished } from './suite-api.js'
 const realSetImmediate = globalThis.setImmediate
 
 /** Executes hooks in registration order, stopping after the first setup failure. */
-export async function runHooks(
-  suite: Suite,
-  type: Hook,
-  errors: unknown[],
-  hookTimeout: number,
-): Promise<void> {
+export async function runHooks(suite: Suite, type: Hook, errors: unknown[], hookTimeout: number): Promise<void> {
   const hooks = suite.hooks[type]
 
   for (let i = 0, n = hooks.length; i < n; i++) {
@@ -76,8 +71,7 @@ export async function runTestWithRetries(
 
         enteredSuites.push(owner)
 
-        if (owner.hooks.beforeEach.length)
-          await runHooks(owner, 'beforeEach', errors, options.hookTimeout)
+        if (owner.hooks.beforeEach.length) await runHooks(owner, 'beforeEach', errors, options.hookTimeout)
 
         if (errors.length) break
       }
@@ -93,8 +87,7 @@ export async function runTestWithRetries(
       for (let i = enteredSuites.length - 1; i >= 0; i--) {
         const owner = enteredSuites[i]
 
-        if (owner.hooks.afterEach.length)
-          await runHooks(owner, 'afterEach', errors, options.hookTimeout)
+        if (owner.hooks.afterEach.length) await runHooks(owner, 'afterEach', errors, options.hookTimeout)
       }
 
       scope.acceptingCleanup = false
@@ -108,9 +101,7 @@ export async function runTestWithRetries(
       }
 
       if (scope.pending.length) {
-        await within(() => Promise.all(scope.pending), options.testTimeout, name).catch((error) =>
-          errors.push(error),
-        )
+        await within(() => Promise.all(scope.pending), options.testTimeout, name).catch((error) => errors.push(error))
       }
 
       errors.push(...scope.softErrors, ...assertionErrors())
@@ -124,8 +115,5 @@ export async function runTestWithRetries(
     rollbackSnapshots?.()
   }
 
-  return errors.length
-    ? { name, status: 'failed', errors: errors.map(errorText) }
-    : { name, status: 'passed' }
+  return errors.length ? { name, status: 'failed', errors: errors.map(errorText) } : { name, status: 'passed' }
 }
-

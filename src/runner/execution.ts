@@ -12,11 +12,7 @@ async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
   const body = suite.body
 
   if (body) {
-    await within(
-      () => taskScope.run(suite, body),
-      hookTimeout,
-      `Collection of ${fullName(suite)}`,
-    )
+    await within(() => taskScope.run(suite, body), hookTimeout, `Collection of ${fullName(suite)}`)
   }
 
   const children = suite.children

@@ -1,13 +1,20 @@
 import { types } from 'node:util'
-import { fn, spyOn, isMockFunction, mocked, clearAllMocks, resetAllMocks, restoreAllMocks, settled, type FunctionLike, type Mock } from './vi/spy.js'
+import {
+  fn,
+  spyOn,
+  isMockFunction,
+  mocked,
+  clearAllMocks,
+  resetAllMocks,
+  restoreAllMocks,
+  settled,
+  type FunctionLike,
+  type Mock,
+} from './vi/spy.js'
 import { when } from './vi/conditions.js'
 import { automock as createAutomock } from './vi/automock.js'
 import { waitForResult as pollResult, type WaitForOptions } from './vi/wait-for.js'
-import {
-  advanceFakeTime,
-  createTimerApi,
-  type FakeTimersOptions,
-} from './vi/timers.js'
+import { advanceFakeTime, createTimerApi, type FakeTimersOptions } from './vi/timers.js'
 
 export type { WaitForOptions } from './vi/wait-for.js'
 
@@ -56,11 +63,7 @@ function mocks() {
 }
 
 /** Polls assertions and advances the runner's fake clock when requested. */
-export function waitForResult<T>(
-  callback: () => T,
-  options: WaitForOptions,
-  advanceClock = true,
-): Promise<Awaited<T>> {
+export function waitForResult<T>(callback: () => T, options: WaitForOptions, advanceClock = true): Promise<Awaited<T>> {
   return pollResult(callback, options, advanceClock, advanceFakeTime)
 }
 
@@ -201,14 +204,11 @@ export const vi = {
   stubGlobal(name: PropertyKey, value: unknown) {
     const window: unknown = Reflect.get(globalThis, 'window')
     const targets =
-      typeof window === 'object' && window !== null && window !== globalThis
-        ? [globalThis, window]
-        : [globalThis]
+      typeof window === 'object' && window !== null && window !== globalThis ? [globalThis, window] : [globalThis]
 
     for (let i = 0, n = targets.length; i < n; i++) {
       const target = targets[i]
-      const descriptors =
-        stubbedGlobals.get(target) ?? new Map<PropertyKey, PropertyDescriptor | undefined>()
+      const descriptors = stubbedGlobals.get(target) ?? new Map<PropertyKey, PropertyDescriptor | undefined>()
       const original = Object.getOwnPropertyDescriptor(target, name)
 
       Object.defineProperty(target, name, {
@@ -240,8 +240,7 @@ export const vi = {
     return vi
   },
   when<T extends FunctionLike>(mock: Mock<T>, options?: Parameters<typeof when>[1]) {
-    if (!isMockFunction(mock))
-      throw new TypeError('Expected a mock created by vi')
+    if (!isMockFunction(mock)) throw new TypeError('Expected a mock created by vi')
 
     return when(mock, options)
   },

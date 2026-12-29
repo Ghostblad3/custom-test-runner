@@ -51,9 +51,7 @@ export function automock(module: unknown, spy: boolean, createMock: MockFactory)
     const mock: Mock = createMock(
       spy
         ? function (this: unknown, ...args: unknown[]): unknown {
-            return this instanceof mock
-              ? Reflect.construct(value, args, mock)
-              : Reflect.apply(value, this, args)
+            return this instanceof mock ? Reflect.construct(value, args, mock) : Reflect.apply(value, this, args)
           }
         : undefined,
     ).mockName(value.name)

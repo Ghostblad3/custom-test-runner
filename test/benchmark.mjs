@@ -28,16 +28,24 @@ async function createSuite(directory, runner, count, environment) {
   await symlink(join(baseline, '..'), join(project, 'node_modules', 'vitest'), 'junction')
   await writeFile(join(project, 'package.json'), '{"type":"module","private":true}')
   const configName = runner === 'vitest' ? 'vitest.config.mjs' : 'custom-test-runner.config.mjs'
-  await writeFile(join(project, configName), `export default { test: { maxWorkers: ${workers}, environment: ${JSON.stringify(environment)} } }\n`)
-  await Promise.all(Array.from({ length: count }, (_, i) =>
-    writeFile(join(project, `sample-${i}.test.${environment === 'node' ? 'ts' : 'tsx'}`), environment === 'node' ? `
+  await writeFile(
+    join(project, configName),
+    `export default { test: { maxWorkers: ${workers}, environment: ${JSON.stringify(environment)} } }\n`,
+  )
+  await Promise.all(
+    Array.from({ length: count }, (_, i) =>
+      writeFile(
+        join(project, `sample-${i}.test.${environment === 'node' ? 'ts' : 'tsx'}`),
+        environment === 'node'
+          ? `
       import { expect, test } from '${runner}'
       test('range', () => {
         const values: number[] = [1, 2, 3].map(n => n * 2)
         expect(values).toEqual([2, 4, 6])
         expect(values).toHaveLength(3)
       })
-    ` : `
+    `
+          : `
       import React, { useState } from 'react'
       import { fireEvent, render, screen } from '@testing-library/react'
       import { expect, test } from '${runner}'
@@ -51,7 +59,10 @@ async function createSuite(directory, runner, count, environment) {
         fireEvent.click(button)
         expect(button.textContent).toBe('Count: 1')
       })
-    `)))
+    `,
+      ),
+    ),
+  )
   return project
 }
 
@@ -71,7 +82,8 @@ function stats(samples) {
   const times = [...samples].sort((a, b) => a - b)
   return {
     median: (times[Math.floor((times.length - 1) / 2)] + times[Math.ceil((times.length - 1) / 2)]) / 2,
-    min: times[0], max: times.at(-1),
+    min: times[0],
+    max: times.at(-1),
   }
 }
 
@@ -97,7 +109,7 @@ try {
     const a = async () => customSamples.push(await measure(custom, customProject, count))
     const b = async () => baselineSamples.push(await measure(baseline, baselineProject, count))
     for (let i = 0; i < runs; i++) {
-      for (const measureVersion of (i % 2 ? [b, a] : [a, b])) await measureVersion()
+      for (const measureVersion of i % 2 ? [b, a] : [a, b]) await measureVersion()
     }
     const candidate = stats(customSamples)
     const reference = stats(baselineSamples)
@@ -106,7 +118,6 @@ try {
     console.log(`${label}: custom ${summary(candidate)}; baseline ${summary(reference)}; ${pass ? 'PASS' : 'FAIL'}`)
     if (!pass) process.exitCode = 1
   }
-}
-finally {
+} finally {
   await rm(workspace, { recursive: true, force: true })
 }

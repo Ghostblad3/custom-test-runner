@@ -6,7 +6,12 @@ const scripts = new Map<string, { code: string; signature: string; script: Scrip
 let units = 0
 let version = cachedDataVersionTag()
 
-export function compileModule(context: Context, id: string, code: string, signature: string): (...args: unknown[]) => Promise<void> {
+export function compileModule(
+  context: Context,
+  id: string,
+  code: string,
+  signature: string,
+): (...args: unknown[]) => Promise<void> {
   const tag = cachedDataVersionTag()
 
   if (tag !== version) {

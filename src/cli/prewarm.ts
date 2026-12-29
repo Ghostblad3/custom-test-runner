@@ -1,4 +1,4 @@
-import { type Worker,Worker as ThreadWorker } from 'node:worker_threads'
+import { type Worker, Worker as ThreadWorker } from 'node:worker_threads'
 import type { Environment } from '../config.js'
 import { readFileSync } from 'node:fs'
 import { getCompileCacheDir } from 'node:module'
@@ -54,16 +54,20 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
   let environment = typeof values.environment === 'string' ? values.environment : undefined
 
   {
-    const candidates = typeof values.config === 'string'
-      ? [resolve(root, values.config)]
-      : configNames.flatMap((name) => extensions.map((extension) => resolve(root, `${name}.${extension}`)))
+    const candidates =
+      typeof values.config === 'string'
+        ? [resolve(root, values.config)]
+        : configNames.flatMap((name) => extensions.map((extension) => resolve(root, `${name}.${extension}`)))
 
     for (let i = 0, n = candidates.length; i < n; i++) {
       const path = candidates[i]
       let text: string
 
-      try { text = readFileSync(path, 'utf8') }
-      catch { continue }
+      try {
+        text = readFileSync(path, 'utf8')
+      } catch {
+        continue
+      }
 
       environment ??= /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
 
@@ -71,9 +75,7 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
     }
   }
 
-  return domEnvironments.includes(environment as never)
-    ? { root, environment: environment as Environment }
-    : undefined
+  return domEnvironments.includes(environment as never) ? { root, environment: environment as Environment } : undefined
 }
 
 /**
@@ -88,8 +90,12 @@ export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
   let worker: Worker | undefined = spawnWorker(guess)
   let alive = true
 
-  worker.on('error', () => { alive = false })
-  worker.on('exit', () => { alive = false })
+  worker.on('error', () => {
+    alive = false
+  })
+  worker.on('exit', () => {
+    alive = false
+  })
 
   return {
     take() {

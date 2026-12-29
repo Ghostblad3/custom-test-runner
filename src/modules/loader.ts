@@ -27,7 +27,14 @@ type Resolve = (id: string, importer: string) => Promise<string>
 type DynamicImport = (id: string) => Promise<Module>
 
 const AsyncFunction: FunctionConstructor = Object.getPrototypeOf(async () => {}).constructor
-const parameters = [ssrImportKey, ssrDynamicImportKey, ssrModuleExportsKey, ssrExportAllKey, ssrExportNameKey, ssrImportMetaKey]
+const parameters = [
+  ssrImportKey,
+  ssrDynamicImportKey,
+  ssrModuleExportsKey,
+  ssrExportAllKey,
+  ssrExportNameKey,
+  ssrImportMetaKey,
+]
 // Vite's module wrapper also passes `require`: transformed JSX in a file without ESM syntax calls it.
 const requireDeclaration = /\b(?:const|let|var|function|class)\s+require\b/
 const signature = parameters.join(',')
@@ -152,13 +159,18 @@ export function createModuleLoader(
 
     const mock = await evaluateMock(entry, () => real() as Promise<Module>)
 
-    if (typeof mock !== 'object' || mock === null)
-      throw new TypeError(`Mock for ${id} must return an object`)
+    if (typeof mock !== 'object' || mock === null) throw new TypeError(`Mock for ${id} must return an object`)
 
     return mock as T
   }
 
-  const clearEvaluation = (module: { promise?: unknown; exports?: unknown; evaluated: boolean; imports: Set<unknown>; importers: Set<unknown> }) => {
+  const clearEvaluation = (module: {
+    promise?: unknown
+    exports?: unknown
+    evaluated: boolean
+    imports: Set<unknown>
+    importers: Set<unknown>
+  }) => {
     module.promise = undefined
     module.exports = undefined
     module.evaluated = false
@@ -173,7 +185,11 @@ export function createModuleLoader(
     startOffset: defaultEvaluator.startOffset,
     runExternalModule: (file) => import(file),
     async runInlinedModule(context, code, module) {
-      if (evalStats) { evalStats.evals++; evalStats.bytes += code.length; evalStats.ids.set(module.id, (evalStats.ids.get(module.id) ?? 0) + 1) }
+      if (evalStats) {
+        evalStats.evals++
+        evalStats.bytes += code.length
+        evalStats.ids.set(module.id, (evalStats.ids.get(module.id) ?? 0) + 1)
+      }
       const staticImport = context[ssrImportKey]
       const dynamicImport = context[ssrDynamicImportKey]
       const importer = module.file || module.id
@@ -200,7 +216,9 @@ export function createModuleLoader(
         context[ssrExportAllKey],
         context[ssrExportNameKey],
         context[ssrImportMetaKey],
-        ...(withRequire ? [getRequireForFile(normalizeModuleId(importer.startsWith('\0') ? import.meta.url : importer))] : []),
+        ...(withRequire
+          ? [getRequireForFile(normalizeModuleId(importer.startsWith('\0') ? import.meta.url : importer))]
+          : []),
       )
     },
   }
@@ -223,10 +241,7 @@ export function createModuleLoader(
       throw new Error(`Unknown Vite transport method: ${name}`)
     },
   }
-  const runner = new ModuleRunner(
-    { transport, hmr: false, createImportMeta: createNodeImportMeta },
-    evaluator,
-  )
+  const runner = new ModuleRunner({ transport, hmr: false, createImportMeta: createNodeImportMeta }, evaluator)
 
   attachModuleMocks({
     register(id, importer, entry) {
@@ -300,7 +315,11 @@ export function createModuleLoader(
       await runner.import(path)
     },
     async close() {
-      if (evalStats) writeSync(2, `[ctr-eval-stats] evals=${evalStats.evals} uniqueIds=${evalStats.ids.size} bytes=${evalStats.bytes} top=${JSON.stringify([...evalStats.ids].sort((a, b) => b[1] - a[1]).slice(0, 6))}\n`)
+      if (evalStats)
+        writeSync(
+          2,
+          `[ctr-eval-stats] evals=${evalStats.evals} uniqueIds=${evalStats.ids.size} bytes=${evalStats.bytes} top=${JSON.stringify([...evalStats.ids].sort((a, b) => b[1] - a[1]).slice(0, 6))}\n`,
+        )
       commonjs.close()
       await runner.close()
     },

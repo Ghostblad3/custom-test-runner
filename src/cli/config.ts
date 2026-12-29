@@ -20,11 +20,7 @@ async function exists(path: string): Promise<boolean> {
 /** Loads an explicit config or searches the supported project config names. */
 export async function loadConfig(root: string, explicit?: string): Promise<UserConfig> {
   if (explicit) {
-    const config = await loadConfigFromFile(
-      { command: 'serve', mode: 'test' },
-      resolve(root, explicit),
-      root,
-    )
+    const config = await loadConfigFromFile({ command: 'serve', mode: 'test' }, resolve(root, explicit), root)
 
     if (!config) throw new Error(`Could not load config: ${explicit}`)
 
@@ -56,8 +52,7 @@ export function positiveInt(value: unknown, name: string, fallback: number): num
 
   const parsed = Number(value)
 
-  if (!Number.isSafeInteger(parsed) || parsed < 1)
-    throw new Error(`${name} must be a positive integer`)
+  if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error(`${name} must be a positive integer`)
 
   return parsed
 }

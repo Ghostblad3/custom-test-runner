@@ -33,10 +33,7 @@ export interface UserConfig extends ViteConfig {
   test?: TestConfig
 }
 
-type ConfigExport =
-  | UserConfig
-  | Promise<UserConfig>
-  | ((env: ConfigEnv) => UserConfig | Promise<UserConfig>)
+type ConfigExport = UserConfig | Promise<UserConfig> | ((env: ConfigEnv) => UserConfig | Promise<UserConfig>)
 
 export function defineConfig<T extends ConfigExport>(config: T): T {
   return config

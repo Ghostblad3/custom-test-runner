@@ -6,7 +6,8 @@ import type { MatcherContext } from './runtime.js'
 function result(pass: boolean, received: unknown, name: string, expected?: unknown) {
   return {
     pass,
-    message: () => `Expected ${inspect(received)} ${pass ? 'not ' : ''}${name}${expected === undefined ? '' : ` ${inspect(expected)}`}`,
+    message: () =>
+      `Expected ${inspect(received)} ${pass ? 'not ' : ''}${name}${expected === undefined ? '' : ` ${inspect(expected)}`}`,
   }
 }
 
@@ -36,9 +37,14 @@ function calledWith(value: unknown, args: unknown[], index?: number) {
 
 function returnedWith(value: unknown, expected: unknown, index?: number) {
   const { results } = mockState(value)
-  const match = (entry?: typeof results[number]) => entry?.type === 'return' && equals(entry.value, expected)
+  const match = (entry?: (typeof results)[number]) => entry?.type === 'return' && equals(entry.value, expected)
 
-  return result(index === undefined ? results.some(match) : match(results.at(index)), results, 'to have returned', expected)
+  return result(
+    index === undefined ? results.some(match) : match(results.at(index)),
+    results,
+    'to have returned',
+    expected,
+  )
 }
 
 export function closeTo(value: number, expected: number, precision = 2) {
@@ -74,10 +80,21 @@ export const coreMatchers = {
     return result(pass, a, 'to contain', b)
   },
   toContainEqual(a: Iterable<unknown>, b: unknown) {
-    return result(Array.from(a).some(item => equals(item, b)), a, 'to contain an item equal to', b)
+    return result(
+      Array.from(a).some((item) => equals(item, b)),
+      a,
+      'to contain an item equal to',
+      b,
+    )
   },
   toHaveProperty(a: unknown, path: string | readonly (string | number)[], ...expected: [unknown?]) {
-    const parts = typeof path === 'string' ? path.replace(/\[(\d+)\]/g, '.$1').replace(/^\./, '').split('.') : path
+    const parts =
+      typeof path === 'string'
+        ? path
+            .replace(/\[(\d+)\]/g, '.$1')
+            .replace(/^\./, '')
+            .split('.')
+        : path
     let value = a
 
     for (let i = 0, n = parts.length; i < n; i++) {
@@ -104,9 +121,13 @@ export const coreMatchers = {
     }
 
     const message = error instanceof Error ? error.message : String(error)
-    const pass = expected === undefined || (typeof expected === 'string' || expected instanceof RegExp
-      ? matches(message, expected)
-      : typeof expected === 'function' ? error instanceof expected : equals(error, expected))
+    const pass =
+      expected === undefined ||
+      (typeof expected === 'string' || expected instanceof RegExp
+        ? matches(message, expected)
+        : typeof expected === 'function'
+          ? error instanceof expected
+          : equals(error, expected))
 
     return result(pass, error, 'to match thrown error', expected)
   },
@@ -122,7 +143,11 @@ export const coreMatchers = {
   toHaveBeenLastCalledWith: (value: unknown, ...args: unknown[]) => calledWith(value, args, -1),
   toHaveBeenNthCalledWith: (value: unknown, n: number, ...args: unknown[]) => calledWith(value, args, position(n)),
   toHaveReturned(value: unknown) {
-    return result(mockState(value).results.some(item => item.type === 'return'), value, 'to have returned')
+    return result(
+      mockState(value).results.some((item) => item.type === 'return'),
+      value,
+      'to have returned',
+    )
   },
   toHaveReturnedTimes(value: unknown, count: number) {
     const returns = mockState(value).results.reduce((total, item) => total + (item.type === 'return' ? 1 : 0), 0)
