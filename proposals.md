@@ -1,17 +1,8 @@
 # Test runner performance proposals
 
-Updated 2026-12-21. Start by profiling repeated module compilation and VM
-memory retention. Keep fresh workers as the default: VM isolation already
-reduces startup costs on large DOM suites, but uses more memory and shares
-some worker-level state. See the [isolation options](./README.md) for details.
+This is a historical performance planning document from 2026-12-21. Its VM measurements and proposals describe the per-file VM prototype then under investigation; that prototype was abandoned. Current shared VM mode instead shares one context per worker and requires `isolate: false`. See the [README](./README.md) for current behavior, [abandoned experiments](./ABANDONED_OPTIMIZATIONS.MD) for context, and [upstream benchmarks](./BENCHMARKS.md) for the latest recorded baseline.
 
-## Current baseline
-
-The [upstream benchmarks](./BENCHMARKS.md) used three samples per runner,
-four workers maximum and a fresh Node compile cache per invocation. Both
-custom modes matched Vitest's passed/failed/skipped/todo counts on all seven
-suites. The VM benchmark enabled `vmNative`; Vite now runs in per-file VMs
-with that option, so native interop is no longer a prerequisite for this work.
+The original baseline below compared fresh workers with the now-abandoned per-file VM prototype. These figures are medians from that historical run, not measurements of the current shared VM mode. RSS is the largest process, not the sum across child processes.
 
 | Suite          | Vitest (s) | Fresh workers (s) | VM (s) | Fresh workers RSS (MiB) | VM RSS (MiB) |
 | -------------- | ---------: | ----------------: | -----: | ----------------------: | -----------: |
@@ -22,11 +13,6 @@ with that option, so native interop is no longer a prerequisite for this work.
 | Vue reactivity |       1.64 |              1.36 |   1.40 |                   490.4 |        597.9 |
 | Vite           |       1.61 |              2.17 |   2.29 |                   625.3 |        658.2 |
 | VueUse server  |       0.59 |              0.69 |   0.73 |                   246.1 |        266.8 |
-
-Values are medians. RSS measures the largest process, not the sum across
-child processes. VM mode saved 7.04 seconds on VueUse unit versus fresh
-workers, but more than doubled peak RSS. Both modes still trailed Vitest
-on Vite and VueUse server.
 
 ## Proposals by estimated impact
 
@@ -65,7 +51,7 @@ counts. One sample is not enough to establish a suite-level speedup.
 A historical startup profile
 measured 188-200 ms loading the DOM bundle per worker and another 408 ms
 running React Query setup. These phases overlap across workers; they are not
-projected wall-time savings. Profile the current [DOM bundle](./src/dom-bundle.ts)
+projected wall-time savings. Profile the current [DOM bundle](./src/runtime/dom-bundle.ts)
 and setup dependencies, then defer optional initialization where safe.
 Preserve a fresh window and setup side effects per file. Do not alias distinct
 jsdom versions.
@@ -96,7 +82,7 @@ source maps require it.
 
 One [instrumented VueUse run](./FUNCTION-CALLS.md) recorded about 48,500
 module transport calls. Measure round-trip latency, payload sizes and duplicate
-requests before changing the [protocol](./src/protocol.ts). First combine
+requests before changing the [protocol](./src/runtime/protocol.ts). First combine
 identical in-flight requests accounting for importer and fetch options. Test
 batching static dependencies only if latency dominates. Share immutable source,
 not evaluated state.
