@@ -17,7 +17,7 @@ This repository implements a TypeScript and ESM test runner for Node and React p
 - Use the repository's pinned package manager: `pnpm` (see `package.json`).
 - Runtime requirements are Node 22.18+, 24+, or 26+.
 - `pnpm build` type-checks and bundles the distributable into `dist/`.
-- `pnpm typecheck` runs TypeScript without emitting output.
+- `pnpm typecheck` runs tsrs without emitting output.
 - `pnpm test` builds and runs the Node integration tests.
 - `pnpm lint` and `pnpm format:check` check lint and formatting.
 - Use the focused test file or reproduction related to a change when practical; benchmark scripts are for performance investigations, not correctness checks.

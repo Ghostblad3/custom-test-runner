@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL('../', import.meta.url))
 const dist = (path) => pathToFileURL(`${root}dist/${path}`).href
 const environment = process.env.BENCH_ENV ?? 'jsdom'
 
-const { setupEnvironment } = await import(dist('environment.js'))
+const { setupEnvironment } = await import(dist('runtime/environment.js'))
 await setupEnvironment({ root, environment })
 // Both of these need the DOM globals to exist at import time.
 const React = (await import('react')).default
