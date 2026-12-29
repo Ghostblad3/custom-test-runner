@@ -23,13 +23,13 @@
     ],
     "import/first": "error",
     "import/named": "error",
-    "oxc/no-accumulating-spread": "warn",
+    "oxc/no-accumulating-spread": "error",
     "eslint/no-await-in-loop": "off",
-    "oxc/no-map-spread": "warn",
-    "eslint/no-useless-call": "warn",
-    "unicorn/prefer-array-find": "warn",
-    "unicorn/prefer-array-flat-map": "warn",
-    "unicorn/prefer-set-has": "warn"
+    "oxc/no-map-spread": "error",
+    "eslint/no-useless-call": "error",
+    "unicorn/prefer-array-find": "error",
+    "unicorn/prefer-array-flat-map": "error",
+    "unicorn/prefer-set-has": "error"
   },
   "plugins": ["oxc", "typescript", "unicorn", "import"],
   "categories": {
