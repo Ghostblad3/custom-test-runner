@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "NODE_OPTIONS=\"--import ./scripts/compile-cache.mjs\" vite",
     "build": "npm run typecheck && NODE_OPTIONS=\"--import ./scripts/compile-cache.mjs\" vite build",
-    "typecheck": "NODE_OPTIONS=\"--import ./scripts/compile-cache.mjs\" tsc --noEmit",
+    "typecheck": "NODE_OPTIONS=\"--import ./scripts/compile-cache.mjs\" tsrs --fast --noEmit",
     "test": "NODE_OPTIONS=\"--import ./scripts/compile-cache.mjs\" vitest run",
     "test:watch": "NODE_OPTIONS=\"--import ./scripts/compile-cache.mjs\" vitest",
     "generate": "node scripts/generate-components.mjs"
@@ -27,7 +27,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "happy-dom": "^21.0.4",
-    "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vitest": "^5.1.2",
+    "tsrs": "^7.1.0"
   }
 }

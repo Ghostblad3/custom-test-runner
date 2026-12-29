@@ -8,7 +8,7 @@ See the [Vitest compatibility matrix](./VITEST-COMPATIBILITY.md) for supported A
 
 Requires Node 22.18+, 24, or 26+. Build and pack the local project with `pnpm install`, `pnpm build`, and `pnpm pack`, then install the resulting tarball as a dev dependency in your test project.
 
-`pnpm build` runs TypeScript, then uses Rolldown to prebundle the runner, assertions, mocks, snapshots, and their dependencies into shared ESM chunks. The worker and test imports share the same runtime state. DOM libraries are still bundled separately at runtime.
+`pnpm build` runs tsrs to emit JavaScript and declarations, then uses Rolldown to prebundle the runner, assertions, mocks, snapshots, and their dependencies into shared ESM chunks. The worker and test imports share the same runtime state. DOM libraries are still bundled separately at runtime.
 
 ```ts
 // custom-test-runner.config.ts
@@ -60,7 +60,7 @@ Run `pnpm lint` to check for lint issues or `pnpm lint:fix` to apply supported f
 | Setup          | Put shared setup in `test.setupFiles`. With globals disabled, register React Testing Library cleanup explicitly: import `afterEach` and call `afterEach(cleanup)` in setup.                                                                          |
 | DOM assertions | With the alias enabled, `@testing-library/jest-dom/vitest` works unchanged. Otherwise use `@testing-library/jest-dom/matchers` with `expect.extend(matchers)`. Augment the exported `Matchers` interface for custom matcher types.                   |
 | Snapshots      | New external snapshots use JSON `.snap` files. Alias mode reads and updates existing Vitest snapshots without executing them. Outside alias mode, use `-u` to regenerate them as JSON. Inline updates support direct matcher calls in the test file. |
-| Types          | Import `expectTypeOf` and `assertType` from the runner. Run `tsc --noEmit` separately; running a test does not type-check it.                                                                                                                        |
+| Types          | Import `expectTypeOf` and `assertType` from the runner. Run `pnpm typecheck` (tsrs) separately; running a test does not type-check it.                                                                                                               |
 
 Supported test APIs include suites, hooks, `.each` array and table cases, `.for` array cases, `.only`, `.skip`, `.skipIf`, `.runIf`, `.todo`, Jest-style and Chai assertions, custom and asymmetric matchers, assertion counts, `expect.soft`, `expect.poll`, snapshots, spies, and fake timers. Unlike `.each`, `.for` passes the whole row as its first argument and the test context as its second.
 

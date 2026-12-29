@@ -9,7 +9,9 @@
     "types": ["node"],
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
-    "skipLibCheck": true
+    "skipLibCheck": true,
+    "incremental": true,
+    "tsBuildInfoFile": "node_modules/custom-test-runner.tsbuildinfo"
   },
   "include": ["src"]
 }

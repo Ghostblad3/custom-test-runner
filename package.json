@@ -26,8 +26,8 @@
     }
   },
   "scripts": {
-    "build": "tsc && rolldown src/index.ts src/runner.ts src/vi.ts src/assertion.ts src/snapshots.ts --platform node --format esm --external rolldown/utils --dir dist --chunkFileNames shared-[name].js",
-    "typecheck": "tsc --noEmit",
+    "build": "tsrs --fast && rolldown src/index.ts src/runner.ts src/vi.ts src/assertion.ts src/snapshots.ts --platform node --format esm --external rolldown/utils --dir dist --chunkFileNames shared-[name].js",
+    "typecheck": "tsrs --fast --noEmit",
     "test": "pnpm build && node --test test/*.test.mjs",
     "test:frontend": "node scripts/run-frontend-dev.mjs",
     "bench:react-experimental": "node scripts/run-react-experimental.mjs",
@@ -72,7 +72,7 @@
     "oxlint": "^1.100.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "typescript": "^6.0.0",
+    "tsrs": "^7.1.0",
     "zod": "4.6.7"
   },
   "peerDependencies": {

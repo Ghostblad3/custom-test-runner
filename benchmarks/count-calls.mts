@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
-import ts from 'typescript'
+import { parseSync } from 'rolldown/utils'
 
 const root = resolve(import.meta.dirname, '..')
 const out = join(root, '.instrumented')
@@ -28,51 +28,80 @@ const prologue = `const __c = (k: string) => {
 }
 `
 
-function nameOf(node: ts.Node, sf: ts.SourceFile): string {
-  const own = (node as { name?: ts.Node }).name
-  if (ts.isConstructorDeclaration(node)) {
-    const cls = node.parent as ts.ClassLikeDeclaration
-    return `${cls.name?.text ?? 'anonymous'}.constructor`
+type AstNode = { type: string; start: number; end: number; [key: string]: unknown }
+const isNode = (value: unknown): value is AstNode =>
+  !!value && typeof value === 'object' && typeof (value as AstNode).type === 'string'
+const isFunction = (node: AstNode) =>
+  node.type === 'FunctionDeclaration' || node.type === 'FunctionExpression' || node.type === 'ArrowFunctionExpression'
+const textOf = (source: string, value: unknown) => (isNode(value) ? source.slice(value.start, value.end) : undefined)
+function nodes(source: string, file: string) {
+  const parents = new WeakMap<AstNode, AstNode>()
+  const all: AstNode[] = []
+  const rootNode = parseSync(file, source, { lang: 'ts' }).program as unknown as AstNode
+  const visit = (node: AstNode) => {
+    all.push(node)
+    for (const value of Object.values(node)) {
+      if (isNode(value)) {
+        parents.set(value, node)
+        visit(value)
+      } else if (Array.isArray(value))
+        for (const child of value)
+          if (isNode(child)) {
+            parents.set(child, node)
+            visit(child)
+          }
+    }
   }
-  let name = own ? own.getText(sf) : undefined
-  if (!name) {
-    const p = node.parent
-    if (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p))
-      name = p.name.getText(sf)
-    else if (ts.isBinaryExpression(p)) name = p.left.getText(sf)
-    else name = `<anonymous@${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}>`
+  visit(rootNode)
+  return { all, parents }
+}
+function nameOf(node: AstNode, source: string, parents: WeakMap<AstNode, AstNode>): string {
+  const parent = parents.get(node)
+  const id = isNode(node.id) ? node.id : undefined
+  let name = id ? textOf(source, id) : undefined
+  if (parent?.type === 'MethodDefinition') name = textOf(source, parent.key)
+  if (!name && parent?.type === 'VariableDeclarator') name = textOf(source, parent.id)
+  if (!name && (parent?.type === 'Property' || parent?.type === 'PropertyDefinition')) name = textOf(source, parent.key)
+  if (!name && parent?.type === 'AssignmentExpression') name = textOf(source, parent.left)
+  if (!name) name = `<anonymous@${source.slice(0, node.start).split('\n').length}>`
+  let ancestor = parent
+  while (ancestor && ancestor.type !== 'ClassDeclaration' && ancestor.type !== 'ClassExpression')
+    ancestor = parents.get(ancestor)
+  if (ancestor && (parent?.type === 'MethodDefinition' || parent?.type === 'PropertyDefinition')) {
+    const cls = isNode(ancestor.id) ? textOf(source, ancestor.id) : 'anonymous'
+    return `${cls}.${name}`
   }
-  const owner = node.parent && ts.isClassLike(node.parent) ? node.parent.name?.text : undefined
-  return owner ? `${owner}.${name}` : name
+  return name
 }
 
 function instrument(file: string, text: string): string {
-  const sf = ts.createSourceFile(file, text, ts.ScriptTarget.ES2023, true)
+  const { all, parents } = nodes(text, file)
   const edits: { pos: number; end: number; text: string }[] = []
-  const visit = (node: ts.Node) => {
-    if (ts.isFunctionLike(node) && 'body' in node && node.body) {
-      const key = JSON.stringify(`${file}:${nameOf(node, sf)}`)
-      const body = node.body as ts.ConciseBody
-      if (ts.isBlock(body)) {
-        let pos = body.getStart(sf) + 1
-        if (ts.isConstructorDeclaration(node)) {
-          const superCall = body.statements.find(
+  for (const node of all) {
+    const body = node.body
+    if (isFunction(node) && isNode(body)) {
+      const key = JSON.stringify(`${file}:${nameOf(node, text, parents)}`)
+      if (body.type === 'BlockStatement') {
+        let pos = body.start + 1
+        if (parents.get(node)?.type === 'MethodDefinition' && textOf(text, parents.get(node)?.key) === 'constructor') {
+          const statements = body.body as AstNode[]
+          const superCall = statements.find(
             (s) =>
-              ts.isExpressionStatement(s) &&
-              ts.isCallExpression(s.expression) &&
-              s.expression.expression.kind === ts.SyntaxKind.SuperKeyword,
+              s.type === 'ExpressionStatement' &&
+              isNode(s.expression) &&
+              s.expression.type === 'CallExpression' &&
+              isNode(s.expression.callee) &&
+              s.expression.callee.type === 'Super',
           )
           if (superCall) pos = superCall.end
         }
         edits.push({ pos, end: pos, text: `__c(${key});` })
       } else {
-        edits.push({ pos: body.getStart(sf), end: body.getStart(sf), text: `(__c(${key}), ` })
+        edits.push({ pos: body.start, end: body.start, text: `(__c(${key}), ` })
         edits.push({ pos: body.end, end: body.end, text: ')' })
       }
     }
-    ts.forEachChild(node, visit)
   }
-  visit(sf)
   edits.sort((a, b) => b.pos - a.pos || b.end - a.end)
   let result = text
   for (const e of edits) result = result.slice(0, e.pos) + e.text + result.slice(e.end)
@@ -101,7 +130,7 @@ writeFileSync(
     include: ['src'],
   }),
 )
-spawnSync(join(root, 'node_modules/.bin/tsc'), ['-p', join(out, 'tsconfig.json')], { stdio: 'inherit' })
+spawnSync(join(root, 'node_modules/.bin/tsrs'), ['--fast', '-p', join(out, 'tsconfig.json')], { stdio: 'inherit' })
 
 const cwd = resolve(root, '../vueuse')
 const started = Date.now()
@@ -128,41 +157,17 @@ for (const f of readdirSync(countsDir)) {
 const rows = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 const functionLines = new Map<string, number>()
 
-function instrumentedNameOf(node: ts.Node, sf: ts.SourceFile): string {
-  const own = (node as { name?: ts.Node }).name
-  if (ts.isConstructorDeclaration(node)) {
-    const cls = node.parent as ts.ClassLikeDeclaration
-    return `${cls.name?.text ?? 'anonymous'}.constructor`
-  }
-  let name = own ? own.getText(sf) : undefined
-  if (!name) {
-    const p = node.parent
-    if (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p))
-      name = p.name.getText(sf)
-    else if (ts.isBinaryExpression(p)) name = p.left.getText(sf)
-    else name = `<anonymous@${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}>`
-  }
-  const owner = node.parent && ts.isClassLike(node.parent) ? node.parent.name?.text : undefined
-  return owner ? `${owner}.${name}` : name
-}
-
 function findFunctionLine(file: string, name: string): number | undefined {
   const cacheKey = `${file}\0${name}`
   if (functionLines.has(cacheKey)) return functionLines.get(cacheKey)
 
   const source = readFileSync(resolve(root, file), 'utf8')
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.ES2023, true)
-  const visit = (node: ts.Node) => {
-    if (ts.isFunctionLike(node) && 'body' in node && node.body) {
-      if (instrumentedNameOf(node, sf) === name) {
-        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1
-        functionLines.set(cacheKey, line)
-        return
-      }
+  const { all, parents } = nodes(source, file)
+  for (const node of all)
+    if (isFunction(node) && isNode(node.body) && nameOf(node, source, parents) === name) {
+      functionLines.set(cacheKey, source.slice(0, node.start).split('\n').length)
+      break
     }
-    ts.forEachChild(node, visit)
-  }
-  visit(sf)
   return functionLines.get(cacheKey)
 }
 
