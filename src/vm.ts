@@ -329,7 +329,8 @@ function createVmRegistry(options: WorkerOptions) {
         throw error
       },
     )
-    entry.evaluation.catch(() => {})
+    // Importers observe this promise; this handler prevents an early unhandled rejection before they attach.
+    void entry.evaluation.catch(() => {})
 
     return entry
   }

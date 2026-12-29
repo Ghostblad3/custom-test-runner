@@ -139,7 +139,8 @@ export function createCommonJsMocks(
       })
 
       if (types.isPromise(result)) {
-        result.catch(() => {})
+        // The factory is rejected synchronously below, so consume any later rejection from its returned promise.
+        void result.catch(() => {})
 
         throw new TypeError('CommonJS mock factories must be synchronous; use import() for async factories')
       }

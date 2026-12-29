@@ -60,7 +60,8 @@ export function waitForResult<T>(
       pending = true
 
       try {
-        Promise.resolve(callback()).then(resolve, (error: unknown) => {
+        // Each poll attempt settles the outer waitFor promise or records its error for the next attempt.
+        void Promise.resolve(callback()).then(resolve, (error: unknown) => {
           last = { error }
           pending = false
         })

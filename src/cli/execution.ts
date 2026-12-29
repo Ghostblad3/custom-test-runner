@@ -86,7 +86,8 @@ export async function runTestFiles(
     }
 
     // The parent is idle while workers boot, so transform the first files before they ask for them.
-    for (const file of files.slice(0, options.workers)) environment.warmupRequest(file).catch(() => {})
+    // These warmups are speculative; the worker's actual request handles errors and can retry.
+    for (const file of files.slice(0, options.workers)) void environment.warmupRequest(file).catch(() => {})
     // Workers wait on the parent for transforms, and the parent is idle about half the time. Each slot therefore
     // warms the files it will run next. Three rounds of the slot width was the measured best for the stride
     // schedule; deeper lookahead gave no further gain.
@@ -100,7 +101,8 @@ export async function runTestFiles(
     const warm = (index: number) => {
       if (index >= files.length || warmed.has(index)) return
       warmed.add(index)
-      environment.warmupRequest(files[index]).catch(() => {})
+      // Warming ahead must not delay the worker that will request this file.
+      void environment.warmupRequest(files[index]).catch(() => {})
     }
 
     const width = Math.min(options.workers, files.length)

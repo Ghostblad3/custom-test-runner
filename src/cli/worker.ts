@@ -172,8 +172,8 @@ export function createFileWorker(
       return resolved?.id
     })
 
-    // A failed lookup is not cached, so the next request retries it.
-    lookup.catch(() => resolvedLookups.delete(key))
+    // A failed lookup is not cached, so the next request retries it; callers observe the original promise.
+    void lookup.catch(() => resolvedLookups.delete(key))
     resolvedLookups.set(key, lookup)
 
     return lookup
@@ -316,7 +316,7 @@ export function createFileWorker(
     return relay(value)
   }
 
-  worker.on('message', async (message: WorkerMessage) => {
+  async function handleWorkerMessage(message: WorkerMessage): Promise<void> {
     if (message.kind === 'error') {
       fail(new Error(message.error))
 
@@ -363,12 +363,18 @@ export function createFileWorker(
 
       if (stats) stats.transportBytes += serialize(response).byteLength
       worker.postMessage(response)
+      // Prefetching is opportunistic and must not hold up the response; failures are safe to ignore.
       if (prefetchFrom) void prefetchImports(prefetchFrom.options, prefetchFrom.value).catch(() => {})
       if (stats) {
         stats.postCount++
         stats.postMs += performance.now() - started
       }
     }
+  }
+
+  worker.on('message', (message: WorkerMessage) => {
+    // EventEmitter does not await async listeners; handle messages independently and fail the worker on unexpected errors.
+    void handleWorkerMessage(message).catch((error: unknown) => fail(new Error(errorText(error))))
   })
   worker.postMessage({ kind: 'init', options })
   worker.on('error', fail)
