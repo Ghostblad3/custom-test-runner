@@ -135,12 +135,12 @@ function getCallerUrl() {
  */
 function createMockEntry<T>(factory?: Factory<T> | { spy?: boolean }): MockEntry {
   return typeof factory === 'function'
-    /**
-     * factory.
-     * @param original Function that loads the original module.
-     * @returns The value produced by this function.
-     */
-    ? { factory: (original) => factory(async () => (await original()) as T) }
+    ? /**
+       * factory.
+       * @param original Function that loads the original module.
+       * @returns The value produced by this function.
+       */
+      { factory: (original) => factory(async () => (await original()) as T) }
     : { spy: factory?.spy }
 }
 

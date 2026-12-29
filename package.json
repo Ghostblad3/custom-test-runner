@@ -43,7 +43,8 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "format": "oxfmt",
-    "format:check": "oxfmt --check"
+    "format:check": "oxfmt --check",
+    "prepare": "husky"
   },
   "dependencies": {
     "@sinonjs/fake-timers": "^15.5.0",
@@ -64,6 +65,7 @@
     "@types/node": "^22.18.0",
     "@types/picomatch": "^4.0.2",
     "happy-dom": "^20.0.0",
+    "husky": "^9.1.7",
     "jsdom": "^27.0.0",
     "oxc-resolver": "^11.25.0",
     "oxfmt": "^0.85.0",
