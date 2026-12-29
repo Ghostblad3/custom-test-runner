@@ -3,10 +3,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { basename, dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { format, plugins, type Plugin } from '@vitest/pretty-format'
-import { parse as parseSnapshot, type Expression, type Pattern, type PrivateIdentifier } from 'acorn'
-import { assertions } from './runner.js'
+import { assertions } from './runner/context.js'
 import type { MatcherContext } from './assertion/runtime.js'
 import { updateInline, type InlineEdit } from './snapshots/inline.js'
+import { parseLegacySnapshots } from './snapshots/legacy.js'
 
 interface SnapshotState {
   file: string
@@ -29,44 +29,6 @@ function missing(error: unknown) {
   return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT'
 }
 
-function legacySnapshots(source: string, path: string): Map<string, string> {
-  const entries = new Map<string, string>()
-  let body: ReturnType<typeof parseSnapshot>['body']
-
-  try { ({ body } = parseSnapshot(source, { ecmaVersion: 'latest' })) }
-  catch (error) { throw new Error(`Invalid Vitest snapshot file: ${path}`, { cause: error }) }
-
-  for (let i = 0, n = body.length; i < n; i++) {
-    const statement = body[i]
-
-    if (statement.type === 'ExpressionStatement' && statement.expression.type === 'AssignmentExpression') {
-      const { left, operator, right } = statement.expression
-
-      if (operator === '=' && left.type === 'MemberExpression' && left.computed &&
-        left.object.type === 'Identifier' && left.object.name === 'exports') {
-        const key = snapshotLiteral(left.property)
-        const value = snapshotLiteral(right)
-
-        if (key !== undefined && value !== undefined && !entries.has(key)) {
-          entries.set(key, value.startsWith('\n') && value.endsWith('\n') ? value.slice(1, -1) : value)
-          continue
-        }
-      }
-    }
-
-    throw new Error(`Unsupported snapshot entry in ${path}:${statement.start}`)
-  }
-
-  return entries
-}
-
-function snapshotLiteral(node: Expression | Pattern | PrivateIdentifier): string | undefined {
-  if (node.type === 'Literal' && typeof node.value === 'string') return node.value
-  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    return node.quasis[0]?.value.cooked ?? undefined
-  }
-}
-
 export async function configureSnapshots(file: string, update: boolean, vitestAlias: boolean) {
   const path = resolve(dirname(file), '__snapshots__', `${basename(file)}.snap`)
   let original = ''
@@ -87,7 +49,7 @@ export async function configureSnapshots(file: string, update: boolean, vitestAl
 
   state = {
     file, path, update, vitestAlias, legacy: legacy && vitestAlias, dirty: false,
-    values: legacy && vitestAlias ? legacySnapshots(original, path) : new Map(Object.entries(entries)),
+    values: legacy && vitestAlias ? await parseLegacySnapshots(original, path) : new Map(Object.entries(entries)),
     original, counters: new Map(), inline: [], files: new Map(),
   }
   serializers.length = 0

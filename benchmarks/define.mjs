@@ -48,7 +48,7 @@ for (let round = 0; round < 5; round++) {
   run(optimized)
 }
 
-const samples = { original: new Array(rounds), optimized: new Array(rounds) }
+const samples = { original: Array.from({ length: rounds }), optimized: Array.from({ length: rounds }) }
 
 try {
   for (let round = 0; round < rounds; round++) {

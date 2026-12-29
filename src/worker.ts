@@ -1,11 +1,12 @@
 import type { FetchResult } from 'vite/module-runner'
-import type { ParentMessage, WorkerCommand, WorkerCompletion, WorkerOptions, WorkerPrewarm } from './protocol.js'
-import type { createRuntime } from './file-runtime.js'
+import type { ParentMessage, WorkerCommand, WorkerCompletion, WorkerOptions, WorkerPrewarm } from './runtime/protocol.js'
+import type { createRuntime } from './runtime/file-runtime.js'
+import { writeSync } from 'node:fs'
 import { flushCompileCache } from 'node:module'
 import { parentPort, workerData } from 'node:worker_threads'
-import { preloadEnvironment } from './environment.js'
+import { preloadEnvironment } from './runtime/environment.js'
 import { errorText } from './runner.js'
-import { resolveKey } from './resolve-key.js'
+import { resolveKey } from './modules/resolve-key.js'
 
 if (!parentPort) throw new Error('Test worker requires a parent port')
 
@@ -52,22 +53,33 @@ port.on('message', (message: ParentMessage) => {
 
   replies.delete(message.sequence)
 
-  if (waitStats) waitStats.waitMs += performance.now() - waiter.started
+  if (waitStats) {
+    const now = performance.now()
+    waitStats.waitMs += now - waiter.started
+    if (!replies.size) waitStats.pendingMs += now - waitingSince
+  }
 
   if ('error' in message) waiter.reject(new Error(message.error))
   else waiter.resolve(message.value)
 })
 
 // EXPERIMENT (CTR_WORKER_STATS=1): time this worker spends waiting for parent replies, printed once when it closes.
-const waitStats = process.env.CTR_WORKER_STATS ? { sends: 0, waitMs: 0, prefetchUsed: 0 } : undefined
+const waitStats = process.env.CTR_WORKER_STATS
+  ? { sends: 0, waitMs: 0, pendingMs: 0, runMs: 0, prefetchUsed: 0 }
+  : undefined
 const born = performance.now()
+let waitingSince = 0
 
 function send(message: Parameters<Parameters<typeof createRuntime>[1]>[0]): Promise<FetchResult | string> {
   return new Promise((resolve, reject) => {
     const id = sequence++
 
-    if (waitStats) waitStats.sends++
-    replies.set(id, { resolve, reject, started: waitStats ? performance.now() : 0 })
+    const started = waitStats ? performance.now() : 0
+    if (waitStats) {
+      waitStats.sends++
+      if (!replies.size) waitingSince = started
+    }
+    replies.set(id, { resolve, reject, started })
     // Every caller builds a fresh message literal, so the id can be attached in place instead of copying it.
     port.postMessage(Object.assign(message, { sequence: id }))
   })
@@ -91,8 +103,6 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
   if (message.kind !== 'fetch') return send(message)
 
   const absolute = message.id.startsWith('/') || message.id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(message.id)
-  // Fetch results depend on the importer even for bare ids (two project files importing the same package can get different
-  // modules), so only absolute ids share an entry. Sharing bare ids across importers mixed up mocked modules (SubTaskCard flake).
   const key = `${absolute ? '' : message.importer ?? ''}\0${message.id}\0${message.options ? JSON.stringify(message.options) : 'null'}`
   let result = fetched.get(key)
 
@@ -116,7 +126,7 @@ async function serve(): Promise<WorkerCompletion> {
   const options = await initialized
   const runtime = options.vm
     ? await (await import('./vm.js')).createSharedRuntime(options, request)
-    : await (await import('./file-runtime.js')).createRuntime(options, request)
+    : await (await import('./runtime/file-runtime.js')).createRuntime(options, request)
 
   try {
     while (true) {
@@ -127,8 +137,9 @@ async function serve(): Promise<WorkerCompletion> {
       let completion: WorkerCompletion
 
       try {
+        const started = waitStats ? performance.now() : 0
         const results = await runtime.run(task.file)
-
+        if (waitStats) waitStats.runMs += performance.now() - started
         completion = { kind: 'result', results, reusable: !options.isolate }
       } catch (error) {
         return { kind: 'result', results: [{ name: 'file', status: 'failed', errors: [errorText(error)] }], reusable: false }
@@ -147,7 +158,7 @@ async function serve(): Promise<WorkerCompletion> {
 try {
   const completion = await serve()
 
-  if (waitStats) console.error(`[ctr-worker-wait] ${JSON.stringify({ ...waitStats, prefetchUnused: prefetched.size, lifeMs: performance.now() - born })}`)
+  if (waitStats) writeSync(2, `[ctr-worker-wait] ${JSON.stringify({ ...waitStats, prefetchUnused: prefetched.size, lifeMs: performance.now() - born })}\n`)
   flushCompileCache()
   port.postMessage(completion)
 } catch (error) {

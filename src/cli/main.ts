@@ -2,12 +2,13 @@ import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { createServer, mergeConfig } from 'vite'
-import { loadConfig, isEnvironment, positiveInt, errorText } from './config.js'
+import { loadConfig, isEnvironment, positiveInt } from './config.js'
 import { discoverTestFiles, resolveSetupFiles } from './files.js'
-import { runTestFiles, reportResults } from './execution.js'
+import { runTestFiles } from './execution.js'
+import { reportResults } from './report.js'
 import { createViteOverrides } from './vite.js'
 import type { PrewarmedWorker } from './prewarm.js'
-import { createRandom, shuffleInPlace } from '../shuffle.js'
+import { createRandom, shuffleInPlace } from '../runner/shuffle.js'
 
 /** Parses arguments, starts Vite, and runs the discovered test files. */
 export async function main(prewarmed?: PrewarmedWorker) {
@@ -24,7 +25,6 @@ export async function main(prewarmed?: PrewarmedWorker) {
       isolate: { type: 'boolean' },
       'no-isolate': { type: 'boolean' },
       'history-schedule': { type: 'boolean' },
-      'steal-work': { type: 'boolean' },
       'sequence.shuffle': { type: 'boolean' },
       'sequence.seed': { type: 'string' },
       help: { type: 'boolean', short: 'h' },
@@ -39,7 +39,6 @@ export async function main(prewarmed?: PrewarmedWorker) {
         '  --vitest-alias                  Resolve test imports of vitest to this runner\n' +
         '  --isolate / --no-isolate        Override test.isolate (default: from config, else true)\n' +
         '  --history-schedule              With isolate: false, balance workers by the previous run\'s durations (default on)\n' +
-        '  --steal-work                    With isolate: false, idle workers take files from busy workers\n' +
         '  --sequence.shuffle              Run files and the tests in each file in a random order\n' +
         '  --sequence.seed NUMBER          Seed for --sequence.shuffle (default: random, printed)\n' +
         '  --environment node|jsdom|happy-dom\n' +
@@ -74,11 +73,6 @@ export async function main(prewarmed?: PrewarmedWorker) {
   const historySchedule = explicitHistory ?? !isolate
 
 
-  const stealWork = values['steal-work'] ?? test.stealWork ?? false
-
-  if (typeof stealWork !== 'boolean') throw new TypeError('stealWork must be a boolean')
-  if (stealWork && isolate) throw new TypeError('stealWork requires isolate: false')
-
   const shuffle = values['sequence.shuffle'] ?? test.sequence?.shuffle ?? false
 
   if (typeof shuffle !== 'boolean') throw new TypeError('sequence.shuffle must be a boolean')
@@ -98,7 +92,7 @@ export async function main(prewarmed?: PrewarmedWorker) {
 
   // Built in the background: workers use the bundle once it exists, so the first run is not delayed.
   if (mode === 'jsdom' || (mode === 'happy-dom' && !vm))
-    void import('../dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
+    void import('../runtime/dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
 
   const workers = positiveInt(
     values.maxWorkers ?? test.maxWorkers,
@@ -142,7 +136,6 @@ export async function main(prewarmed?: PrewarmedWorker) {
     vitestAlias,
     isolate,
     historySchedule,
-    stealWork,
     update: values.update ?? false,
     name: values.testNamePattern,
     shuffle: seed,

@@ -1,6 +1,6 @@
 import type { FetchFunctionOptions, FetchResult } from 'vite/module-runner'
-import type { Environment, TestConfig } from './config.js'
-import type { TestResult } from './runner.js'
+import type { Environment, TestConfig } from '../config.js'
+import type { TestResult } from '../runner.js'
 
 export interface WorkerOptions {
   root: string

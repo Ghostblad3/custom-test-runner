@@ -49,20 +49,20 @@ test("error creation", () => {
     message: "",
     input: "adf",
   });
-  err1.isEmpty;
+  void err1.isEmpty;
 
   const err2 = new z.ZodError(err1.issues);
   const err3 = new z.ZodError([]);
   err3.addIssues(err1.issues);
   err3.addIssue(err1.issues[0]);
-  err1.message;
-  err2.message;
-  err3.message;
+  void err1.message;
+  void err2.message;
+  void err3.message;
 });
 
 test("do not allow error and message together", () => {
   expect(() =>
-    z.string().refine((_) => true, {
+    z.string().refine(() => true, {
       message: "override",
       error: (iss) => (iss.input === undefined ? "asdf" : null),
     })
@@ -1066,7 +1066,7 @@ describe("safeParse builds the error on first read", () => {
     const refs: Weak<object>[] = [];
     const results: unknown[] = [];
     for (let i = 0; i < 50; i++) {
-      const input = { i, blob: new Array(500).fill(i) };
+      const input = { i, blob: Array.from({ length: 500 }, () => i) };
       refs.push(new Weak(input));
       const result = schema.safeParse(input);
       // half read the error, half replace it without ever reading; both have to release

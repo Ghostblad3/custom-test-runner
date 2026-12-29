@@ -1,11 +1,10 @@
-import type { Worker } from 'node:worker_threads'
+import { type Worker,Worker as ThreadWorker } from 'node:worker_threads'
 import type { Environment } from '../config.js'
 import { readFileSync } from 'node:fs'
 import { getCompileCacheDir } from 'node:module'
 import { resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { Worker as ThreadWorker } from 'node:worker_threads'
-import type { WorkerPrewarm } from '../protocol.js'
+import type { WorkerPrewarm } from '../runtime/protocol.js'
 
 const configNames = ['custom-test-runner.config', 'vite.config']
 const extensions = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs']
@@ -67,8 +66,6 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
       catch { continue }
 
       environment ??= /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
-
-      if (/\bisolate\s*:\s*['"]vm['"]/.test(text)) return undefined
 
       break
     }

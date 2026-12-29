@@ -18,7 +18,6 @@ export interface TestConfig {
   /** With `isolate: false`, balance workers using the per-file durations saved by the previous run (default: on). */
   historySchedule?: boolean
   /** With `isolate: false`, an idle worker takes files from the longest remaining per-worker list (opt-in). */
-  stealWork?: boolean
   vmNative?: boolean
   /** Randomize file and test order, like Vitest's `sequence` options. */
   sequence?: { shuffle?: boolean; seed?: number }

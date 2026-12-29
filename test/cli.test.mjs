@@ -156,6 +156,7 @@ test('reads static Vitest snapshots, preserves their format on update, and rejec
   const snapshot = '__snapshots__/external.test.ts.snap'
   const original = header + 'exports[`legacy > value 1`] = `\n{\n  "named": [Function],\n}\n`;\n'
   const { cwd, run } = await fixture(t, {
+    'vm.config.mjs': 'export default { test: { isolate: false, vm: true } }',
     'external.test.ts': `
       import { expect, test } from 'vitest'
       test('legacy', () => expect({ named() {} }).toMatchSnapshot('value'))
@@ -164,12 +165,13 @@ test('reads static Vitest snapshots, preserves their format on update, and rejec
   })
   const path = join(cwd, snapshot)
   assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
+  assert.match((await run('--vitest-alias', '--config', 'vm.config.mjs')).stdout, /1 passed, 0 failed/)
   assert.equal(await readFile(path, 'utf8'), original)
   await writeFile(path, original.replace('[Function]', 'old value'))
   await run('--vitest-alias', '-u')
   assert.ok((await readFile(path, 'utf8')).startsWith(header))
   assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
-  await writeFile(path, header + 'exports[`legacy > value 1`] = `\${process.exit(0)}`;\n')
+  await writeFile(path, header + 'exports[`legacy > value 1`] = `${process.exit(0)}`;\n')
   await assert.rejects(run('--vitest-alias'), (error) =>
     error.code === 1 && /Unsupported snapshot entry/.test(error.stderr),
   )

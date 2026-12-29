@@ -1,10 +1,9 @@
-import type { MockEntry } from './vi.js'
+import { type MockEntry,automock } from '../vi.js'
 import { randomUUID } from 'node:crypto'
 import { createRequire, isBuiltin, registerHooks } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { types } from 'node:util'
-import { automock } from './vi.js'
 
 const factoryKey = 'custom-test-runner.require-mock'
 const factorySymbol = Symbol.for(factoryKey)

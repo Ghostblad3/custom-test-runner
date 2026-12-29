@@ -1,51 +1,8 @@
 import { types } from 'node:util'
-import { resetConditions, resolveBehavior } from '../conditions.js'
+import { resetConditions, resolveBehavior } from './conditions.js'
 
-export type FunctionLike = (...args: never[]) => unknown
-type Callable = (...args: unknown[]) => unknown
-type Constructor = abstract new (...args: never[]) => object
-type Result<T> = { type: 'return'; value: T } | { type: 'throw'; value: unknown } | { type: 'incomplete'; value: undefined }
-
-interface History<T extends FunctionLike> {
-  calls: Parameters<T>[]
-  lastCall?: Parameters<T>
-  contexts: ThisParameterType<T>[]
-  instances: ReturnType<T>[]
-  invocationCallOrder: number[]
-  results: Result<ReturnType<T>>[]
-}
-
-export interface MockInstance<T extends FunctionLike = Callable> {
-  readonly _isMockFunction: true
-  readonly mock: History<T>
-  getMockName(): string
-  getMockImplementation(): T | undefined
-  mockName(name: string): this
-  mockClear(): this
-  mockReset(): this
-  mockRestore(): void
-  mockImplementation(implementation: T): this
-  mockImplementationOnce(implementation: T): this
-  mockReturnThis(): this
-  mockReturnValue(value: ReturnType<T>): this
-  mockReturnValueOnce(value: ReturnType<T>): this
-  mockResolvedValue(value: Awaited<ReturnType<T>>): this
-  mockResolvedValueOnce(value: Awaited<ReturnType<T>>): this
-  mockRejectedValue(reason: unknown): this
-  mockRejectedValueOnce(reason: unknown): this
-  withImplementation(implementation: T, callback: () => Promise<unknown>): Promise<void>
-  withImplementation(implementation: T, callback: () => void): void
-}
-
-export interface Mock<T extends FunctionLike = Callable> extends MockInstance<T> {
-  (...args: Parameters<T>): ReturnType<T>
-  new (...args: Parameters<T>): ReturnType<T>
-}
-
-export type MockedFunction<T extends FunctionLike> = T & MockInstance<T>
-export type MockedClass<T extends Constructor> = T & MockInstance<(...args: ConstructorParameters<T>) => InstanceType<T>>
-export type MockedObject<T extends object> = { [K in keyof T]: Mocked<T[K]> } & T
-export type Mocked<T> = T extends Constructor ? MockedClass<T> : T extends FunctionLike ? MockedFunction<T> : T extends object ? MockedObject<T> : T
+import type { Callable, FunctionLike, History, Mock, Mocked, MockedFunction } from './spy-types.js'
+export type { FunctionLike, Mock, MockInstance, Mocked, MockedClass, MockedFunction, MockedObject } from './spy-types.js'
 
 export function mocked<T>(value: T, options?: { shallow?: false }): Mocked<T>
 export function mocked<T>(value: T, options: { shallow: true }): T extends FunctionLike ? MockedFunction<T> : { [K in keyof T]: T[K] extends FunctionLike ? MockedFunction<T[K]> : T[K] }
@@ -55,73 +12,73 @@ export function mocked(value: unknown) {
 
 export const settled = new WeakMap<object, { type: 'fulfilled' | 'rejected'; value: unknown }>()
 const mocks = new WeakSet<object>()
-const restorers = new Set<() => void>()
-let histories = new WeakMap<object, History<Callable>>()
-let generation = 0
-let order = 0
+const restoreCallbacks = new Set<() => void>()
+let callHistories = new WeakMap<object, History<Callable>>()
+let resetGeneration = 0
+let invocationOrder = 0
 
 export function isMockFunction(value: unknown): value is Mock {
   return typeof value === 'function' && mocks.has(value)
 }
 
 export function clearAllMocks() {
-  histories = new WeakMap()
+  callHistories = new WeakMap()
 }
 
 export function resetAllMocks() {
   clearAllMocks()
   resetConditions()
-  generation++
+  resetGeneration++
 }
 
 export function restoreAllMocks() {
-  const pending = Array.from(restorers)
+  const pending = Array.from(restoreCallbacks)
 
   for (let i = pending.length - 1; i >= 0; i--) pending[i]()
 }
 
 export function fn<T extends FunctionLike = Callable>(implementation?: T): Mock<T>
 export function fn(implementation?: FunctionLike): FunctionLike {
-  let version = generation
-  let current = implementation
-  let queue: FunctionLike[] = []
+  let version = resetGeneration
+  let currentImplementation = implementation
+  let oneTimeImplementations: FunctionLike[] = []
   let name = 'jest.fn()'
 
-  function refresh() {
-    if (version !== generation) {
-      version = generation
+  function refreshAfterReset() {
+    if (version !== resetGeneration) {
+      version = resetGeneration
       // As in Vitest 3+, a reset returns to the implementation given to vi.fn(), not to nothing.
-      current = implementation
-      queue = []
+      currentImplementation = implementation
+      oneTimeImplementations = []
       name = 'jest.fn()'
     }
   }
 
-  function history(): History<Callable> {
-    let state = histories.get(mock)
+  function getCallHistory(): History<Callable> {
+    let state = callHistories.get(mock)
 
     if (!state) {
       state = { calls: [], contexts: [], instances: [], results: [], invocationCallOrder: [] }
-      histories.set(mock, state)
+      callHistories.set(mock, state)
     }
 
     return state
   }
 
   function mock(this: unknown, ...args: unknown[]) {
-    refresh()
-    const state = history()
+    refreshAfterReset()
+    const state = getCallHistory()
     const index = state.calls.length
 
     state.calls.push(args)
     state.lastCall = args
     state.contexts.push(this)
     state.instances.push(this)
-    state.invocationCallOrder.push(++order)
+    state.invocationCallOrder.push(++invocationOrder)
     state.results.push({ type: 'incomplete', value: undefined })
 
     try {
-      const action = resolveBehavior(mock, this, args) ?? queue.shift() ?? current
+      const action = resolveBehavior(mock, this, args) ?? oneTimeImplementations.shift() ?? currentImplementation
       const result = action && Reflect.apply(action, this, args)
 
       state.results[index] = { type: 'return', value: result }
@@ -142,47 +99,47 @@ export function fn(implementation?: FunctionLike): FunctionLike {
   }
 
   function configure(action: FunctionLike, once = false) {
-    refresh()
+    refreshAfterReset()
 
-    if (once) queue.push(action)
-    else current = action
+    if (once) oneTimeImplementations.push(action)
+    else currentImplementation = action
 
     return mock
   }
 
   function reset() {
-    histories.delete(mock)
+    callHistories.delete(mock)
     resetConditions(mock)
     version = -1
-    refresh()
+    refreshAfterReset()
 
     return mock
   }
 
-  Object.defineProperty(mock, 'mock', { get: history })
+  Object.defineProperty(mock, 'mock', { get: getCallHistory })
   Object.defineProperty(mock, 'length', { value: implementation?.length ?? 0 })
   mocks.add(mock)
 
   return Object.assign(mock, {
     _isMockFunction: true,
     getMockName() {
-      refresh()
+      refreshAfterReset()
 
       return name
     },
     getMockImplementation() {
-      refresh()
+      refreshAfterReset()
 
-      return current
+      return currentImplementation
     },
     mockName(label: string) {
-      refresh()
+      refreshAfterReset()
       name = label
 
       return mock
     },
     mockClear() {
-      histories.delete(mock)
+      callHistories.delete(mock)
 
       return mock
     },
@@ -198,16 +155,16 @@ export function fn(implementation?: FunctionLike): FunctionLike {
     mockRejectedValue: (reason: unknown) => configure(() => Promise.reject(reason)),
     mockRejectedValueOnce: (reason: unknown) => configure(() => Promise.reject(reason), true),
     withImplementation(action: FunctionLike, callback: () => unknown) {
-      refresh()
-      const previous = current
-      const pending = queue
+      refreshAfterReset()
+      const previous = currentImplementation
+      const pending = oneTimeImplementations
 
-      current = action
-      queue = []
+      currentImplementation = action
+      oneTimeImplementations = []
 
       function restore() {
-        current = previous
-        queue = pending
+        currentImplementation = previous
+        oneTimeImplementations = pending
       }
 
       try {
@@ -260,10 +217,10 @@ export function spyOn(object: object, key: PropertyKey, access?: 'get' | 'set') 
       else if (!Reflect.deleteProperty(object, key)) throw new TypeError(`Cannot restore ${String(key)}`)
     }
 
-    restorers.delete(restore)
+    restoreCallbacks.delete(restore)
   }
 
-  restorers.add(restore)
+  restoreCallbacks.add(restore)
   spy.mockRestore = () => {
     spy.mockReset()
     restore()

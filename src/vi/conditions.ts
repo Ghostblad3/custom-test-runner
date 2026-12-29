@@ -1,5 +1,5 @@
-import { equals } from './assertion/equality.js'
-import type { FunctionLike, MockInstance } from './vi/spy.js'
+import { equals } from '../assertion/equality.js'
+import type { FunctionLike, MockInstance } from './spy.js'
 
 type Action = (args: unknown[]) => unknown
 type Unmatched = 'throw' | 'passthrough' | ((...args: unknown[]) => unknown)

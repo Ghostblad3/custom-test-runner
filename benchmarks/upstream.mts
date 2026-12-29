@@ -1,5 +1,6 @@
-import { execFileSync, spawn } from 'node:child_process'
-import { access, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
+import { execFile, spawn } from 'node:child_process'
+import { promisify } from 'node:util'
+import { access, mkdir, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { availableParallelism, cpus, tmpdir } from 'node:os'
 import { isAbsolute, resolve } from 'node:path'
@@ -8,6 +9,8 @@ import { parseArgs } from 'node:util'
 const root = resolve(import.meta.dirname, '..')
 const cli = resolve(root, 'dist/cli.js')
 const time = '/usr/bin/time'
+const execFileAsync = promisify(execFile)
+const cacheRoot = resolve(tmpdir(), 'ctr-upstream-compile-cache')
 const compat = (name: string) => resolve(import.meta.dirname, `${name}.compat.mts`)
 const viteFiles = [
   'packages/vite/src/module-runner/__tests__/',
@@ -61,14 +64,11 @@ const suites: Suite[] = [
 ]
 
 // Vitest always runs once per suite with its original config and default pool.
-// Custom runner modes: `workers` (default isolated workers) and `vm` (VM isolation).
-const pools = ['workers', 'vm'] as const
-type Pool = (typeof pools)[number]
+// The custom runner runs with its default isolated workers.
 
 const { values } = parseArgs({
   options: {
     suite: { type: 'string', multiple: true },
-    pool: { type: 'string', default: 'all' },
     samples: { type: 'string', default: '3' },
     workers: { type: 'string', default: '4' },
     output: { type: 'string', default: 'BENCHMARKS.md' },
@@ -76,7 +76,7 @@ const { values } = parseArgs({
   },
 })
 
-type Runner = 'vitest' | Pool
+type Runner = 'vitest' | 'workers'
 type Counts = [passed: number, failed: number, skipped: number, todo: number]
 
 interface Sample {
@@ -97,7 +97,6 @@ interface Workload extends Suite {
   version: string
   dirty: boolean
   dom: string
-  vmConfig?: string
   runs: Sample[]
 }
 
@@ -127,11 +126,17 @@ function customResult(output: string): { counts?: Counts; detail?: string } {
   }
 }
 
-function customArgs(suite: Workload, runner: Runner) {
-  if (runner === 'workers') return suite.custom
-  const index = suite.custom.indexOf('--config')
-  if (index < 0 || !suite.vmConfig) throw new Error(`${suite.id} needs a --config entry for VM mode`)
-  return suite.custom.with(index + 1, suite.vmConfig)
+// Sum simultaneous process RSS; worker threads are already included in their process RSS.
+async function treeRssKiB(rootPid: number): Promise<number> {
+  const { stdout } = await execFileAsync('ps', ['-e', '-o', 'pid=,ppid=,rss='], { maxBuffer: 16 * 1024 * 1024 })
+  const processes = stdout.trim().split('\n').map((line) => line.trim().split(/\s+/).map(Number))
+  const descendants = new Set([rootPid])
+  let previousSize = 0
+  while (previousSize !== descendants.size) {
+    previousSize = descendants.size
+    for (const [pid, parent] of processes) if (descendants.has(parent)) descendants.add(pid)
+  }
+  return processes.reduce((sum, [pid, , rss]) => sum + (descendants.has(pid) ? rss : 0), 0)
 }
 
 async function sample(suite: Workload, runner: Runner, index: number, workers: number, temp: string, cacheDir: string): Promise<Sample> {
@@ -142,6 +147,7 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
   const vitest = runner === 'vitest'
   const file = await open(log, 'w')
   let code: number
+  let peakRssKiB = 0
   try {
     code = await new Promise<number>((resolveRun, reject) => {
       const child = spawn(time, [
@@ -149,7 +155,7 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
         process.execPath, vitest ? suite.baseline : cli, 'run', `--maxWorkers=${workers}`,
         ...(vitest
           ? [...suite.vitest, '--reporter=json', `--outputFile=${report}`]
-          : customArgs(suite, runner)),
+          : suite.custom),
       ], {
         cwd: suite.cwd,
         stdio: ['ignore', file.fd, file.fd],
@@ -161,10 +167,22 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
           NODE_OPTIONS: '',
         },
       })
-      child.once('error', reject)
+      let stopped = false
+      let monitorError: unknown
+      const monitor = (async () => {
+        while (!stopped) {
+          peakRssKiB = Math.max(peakRssKiB, await treeRssKiB(child.pid!))
+          await new Promise((done) => setTimeout(done, 100))
+        }
+      })().catch((error: unknown) => { monitorError = error })
+      child.once('error', (error) => { stopped = true; reject(error) })
       child.once('close', (status, signal) => {
-        if (status === null) reject(new Error(`${suite.id}/${runner} terminated by ${signal}`))
-        else resolveRun(status)
+        stopped = true
+        void monitor.then(() => {
+          if (monitorError) reject(monitorError)
+          else if (status === null) reject(new Error(`${suite.id}/${runner} terminated by ${signal}`))
+          else resolveRun(status)
+        }, reject)
       })
     })
   } finally {
@@ -185,7 +203,7 @@ async function sample(suite: Workload, runner: Runner, index: number, workers: n
   const detail = result.detail ?? (code !== 0 ? output.trim().split('\n').slice(-5).join(' ') : undefined)
   return {
     runner, code, counts: result.counts, detail, wall, user, system,
-    rssMiB: rssKiB / 1024,
+    rssMiB: Math.max(peakRssKiB, rssKiB) / 1024,
   }
 }
 
@@ -213,8 +231,8 @@ function comparable(runs: Sample[], reference: Sample[]) {
 
 type Outcome = 'faster' | 'slower' | 'tied' | 'mismatch'
 
-function compare(suite: Workload, pool: Pool): { outcome: Outcome; ratio: string } | undefined {
-  const runs = runsOf(suite, pool)
+function compare(suite: Workload): { outcome: Outcome; ratio: string } | undefined {
+  const runs = runsOf(suite, 'workers')
   const reference = runsOf(suite, 'vitest')
   if (!runs.length) return undefined
   if (!comparable(runs, reference)) return { outcome: 'mismatch', ratio: 'not comparable' }
@@ -226,49 +244,43 @@ function compare(suite: Workload, pool: Pool): { outcome: Outcome; ratio: string
 
 function markdown(workloads: Workload[], samples: number, workers: number) {
   const bucket = () => ({ faster: [] as string[], slower: [] as string[], tied: [] as string[], mismatch: [] as string[] })
-  const findings: Record<Pool, ReturnType<typeof bucket>> = { workers: bucket(), vm: bucket() }
+  const findings = bucket()
   const lines = [
     '# Upstream test-runner benchmarks',
     '',
     `Measured ${new Date().toISOString()} with Node ${process.version} on ${process.platform}/${process.arch} (${cpus()[0]?.model}, ${availableParallelism()} available logical CPUs).`,
     `${samples} sample(s) per runner, max ${workers} workers; runners and workloads never overlap.`,
-    'Vitest runs each checkout with its original config and default pool. The custom runner runs in two modes: `workers` uses its default isolation (`test.isolate: true`, a fresh worker per file), and `vm` uses `test.isolate: \'vm\'` and `vmNative: true` through a generated config wrapper around each suite’s config.',
+    'Vitest runs each checkout with its original config and default pool. The custom runner runs with its default isolation (`test.isolate: true`, a fresh worker per file).',
     'DOM: each suite’s environment comes from its upstream config. `jsdom` rows report the jsdom version installed in that checkout; `none` rows run in Node without a DOM.',
-    'Baseline uses each checkout’s installed Vitest. Runner order rotates across samples. Each runner and workload shares one Node compile-cache directory, filled by an untimed warm-up run before its samples. OS caches are not cleared.',
+    'Baseline uses each checkout’s installed Vitest. Runner order rotates across samples. Each runner and workload uses a persistent Node compile-cache directory, warmed before its samples and retained between benchmark invocations. OS caches are not cleared.',
     '',
     'Wall time includes startup, collection, tests, and reporting. CPU is user + system time (see individual samples below).',
-    'RSS is GNU time’s peak resident set size for the largest process, not the sum of simultaneous child processes. Worker threads share their process RSS.',
+    'RSS is the peak sampled sum of resident memory across the process tree (100 ms interval); shared pages may be counted in multiple processes and brief peaks may be missed. Worker threads share their process RSS.',
     'No JavaScript heap sampler or NODE_OPTIONS preload is used because preloading changes a V8-sensitive upstream test under the custom runner. Vitest writes JSON and the custom runner writes its usual text results to files.',
-    'Parity compares passed/failed/skipped/todo counts against Vitest. Speedup is reported only when every run passes with counts identical to Vitest. `not run` means that mode was not selected with `--pool`.',
-    'See the [bulk inline snapshot benchmarks](./performance.md#bulk-inline-snapshot-updates) for update speed and JavaScript heap measurements.',
+    'Parity compares passed/failed/skipped/todo counts against Vitest. Speedup is reported only when every run passes with counts identical to Vitest.',
     '',
-    '| Suite | Revision | DOM | Vitest counts | Workers counts | VM counts | Vitest wall (s) | Workers wall (s) | VM wall (s) | Vitest / workers | Vitest / VM | Vitest RSS (MiB) | Workers RSS (MiB) | VM RSS (MiB) |',
-    '| --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    '| Suite | Revision | DOM | Vitest counts | Workers counts | Vitest wall (s) | Workers wall (s) | Vitest / workers | Vitest RSS (MiB) | Workers RSS (MiB) |',
+    '| --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: |',
   ]
-  const modes: Runner[] = ['vitest', ...pools]
+  const modes: Runner[] = ['vitest', 'workers']
   const counts = (runs: Sample[]) => runs.length ? [...new Set(runs.map((run) => countsText(run.counts)))].join(', ') : 'not run'
   const wall = (runs: Sample[]) => runs.length ? median(runs.map((run) => run.wall)).toFixed(2) : 'not run'
   const memory = (runs: Sample[]) => runs.length ? median(runs.map((run) => run.rssMiB)).toFixed(1) : 'not run'
   for (const suite of workloads) {
-    const comparisons = pools.map((pool) => compare(suite, pool))
-    pools.forEach((pool, index) => {
-      const result = comparisons[index]
-      if (result) findings[pool][result.outcome].push(suite.id)
-    })
+    const comparison = compare(suite)
+    if (comparison) findings[comparison.outcome].push(suite.id)
     const cells = modes.map((mode) => counts(runsOf(suite, mode)))
     const walls = modes.map((mode) => wall(runsOf(suite, mode)))
     const memories = modes.map((mode) => memory(runsOf(suite, mode)))
-    const ratios = comparisons.map((result) => result?.ratio ?? 'not run')
-    lines.push(`| ${suite.id} | \`${suite.commit}\`${suite.dirty ? ' (dirty)' : ''} | ${suite.dom} | ${cells.join(' | ')} | ${walls.join(' | ')} | ${ratios.join(' | ')} | ${memories.join(' | ')} |`)
+    const ratio = comparison?.ratio ?? 'not run'
+    lines.push(`| ${suite.id} | \`${suite.commit}\`${suite.dirty ? ' (dirty)' : ''} | ${suite.dom} | ${cells.join(' | ')} | ${walls.join(' | ')} | ${ratio} | ${memories.join(' | ')} |`)
   }
   lines.push('', 'Table values are medians. Ratios are Vitest wall time divided by the custom runner’s wall time, so a value above 1x means the custom runner was faster.', '', '## Findings', '')
-  for (const pool of pools) {
-    const { faster, slower, tied, mismatch } = findings[pool]
-    if (faster.length) lines.push(`- ${pool}: lower wall time than Vitest for ${faster.join(', ')}.`)
-    if (slower.length) lines.push(`- ${pool}: higher wall time than Vitest for ${slower.join(', ')}.`)
-    if (tied.length) lines.push(`- ${pool}: same measured wall time as Vitest for ${tied.join(', ')}.`)
-    if (mismatch.length) lines.push(`- ${pool}: not comparable because counts or exit statuses differ from Vitest, or no tests passed: ${mismatch.join(', ')}.`)
-  }
+  const { faster, slower, tied, mismatch } = findings
+  if (faster.length) lines.push(`- workers: lower wall time than Vitest for ${faster.join(', ')}.`)
+  if (slower.length) lines.push(`- workers: higher wall time than Vitest for ${slower.join(', ')}.`)
+  if (tied.length) lines.push(`- workers: same measured wall time as Vitest for ${tied.join(', ')}.`)
+  if (mismatch.length) lines.push(`- workers: not comparable because counts or exit statuses differ from Vitest, or no tests passed: ${mismatch.join(', ')}.`)
   if (samples === 1) lines.push('- These are single-run observations, not stable performance estimates.')
   lines.push('', '## Individual samples', '')
   for (const suite of workloads) {
@@ -286,8 +298,8 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
 
 async function main() {
   if (values.help) {
-    console.log(`Usage: pnpm benchmark:upstream [--suite NAME] [--pool workers|vm|all] [--samples 3] [--workers 4] [--output BENCHMARKS.md]
-Vitest always runs each workload once per sample with its original config. --pool selects the custom runner modes to compare against it.
+    console.log(`Usage: pnpm benchmark:upstream [--suite NAME] [--samples 3] [--workers 4] [--output BENCHMARKS.md]
+Vitest always runs each workload once per sample with its original config. The custom runner runs with its default workers.
 Repeat --suite to select multiple workloads in their standard serial order.
 Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
     return
@@ -300,12 +312,10 @@ Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
     if (!suites.some((suite) => suite.id === id)) throw new Error(`Unknown workload: ${id}`)
   }
   const output = isAbsolute(values.output) ? values.output : resolve(root, values.output)
-  if (values.pool !== 'all' && !pools.includes(values.pool as Pool)) throw new Error('--pool must be workers, vm, or all')
-  const selectedPools = pools.filter((pool) => values.pool === 'all' || pool === values.pool)
   await Promise.all([access(cli), access(time)])
-  execFileSync(time, ['--version'], { stdio: 'pipe' })
-  const git = (cwd: string, ...args: string[]) =>
-    execFileSync('git', ['--no-pager', ...args], { cwd, encoding: 'utf8' }).trim()
+  await execFileAsync(time, ['--version'])
+  const git = async (cwd: string, ...args: string[]) =>
+    (await execFileAsync('git', ['--no-pager', ...args], { cwd })).stdout.trim()
   const workloads: Workload[] = []
   for (const suite of suites.filter((suite) => selected.has(suite.id))) {
     const checkout = resolve(root, '..', suite.repository)
@@ -318,28 +328,16 @@ Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
       : 'none (Node)'
     workloads.push({
       ...suite, baseline, version, cwd, dom,
-      commit: git(checkout, 'rev-parse', '--short', 'HEAD'),
-      dirty: !!git(checkout, 'status', '--porcelain'), runs: [],
+      commit: await git(checkout, 'rev-parse', '--short', 'HEAD'),
+      dirty: !!(await git(checkout, 'status', '--porcelain')), runs: [],
     })
   }
   const temp = await mkdtemp(resolve(tmpdir(), 'ctr-upstream-'))
   try {
-    if (selectedPools.includes('vm')) {
-      for (const suite of workloads) {
-        // The CLI only reads isolation from config, so VM runs load a wrapper that enables it.
-        const index = suite.custom.indexOf('--config')
-        const base = resolve(suite.cwd, suite.custom[index + 1])
-        suite.vmConfig = resolve(temp, `${suite.id}.vm.mts`)
-        await writeFile(suite.vmConfig, [
-          `import config from ${JSON.stringify(base)}`,
-          'export default { ...config, test: { ...config.test, isolate: \'vm\', vmNative: true } }',
-          '',
-        ].join('\n'))
-      }
-    }
-    const runners: Runner[] = ['vitest', ...selectedPools]
+    const runners: Runner[] = ['vitest', 'workers']
     // Each runner and workload shares one compile cache, filled by an untimed warm-up run before its samples.
-    const cacheFor = (suite: Workload, runner: Runner) => resolve(temp, `${suite.id}-${runner}.cache`)
+    await mkdir(cacheRoot, { recursive: true })
+    const cacheFor = (suite: Workload, runner: Runner) => resolve(cacheRoot, `${suite.id}-${runner}`)
     for (const suite of workloads) {
       for (const runner of runners) {
         console.log(`${suite.id}: ${runner} warm-up (untimed)`)
@@ -358,7 +356,7 @@ Workloads: ${suites.map((suite) => suite.id).join(', ')}`)
     }
     await writeFile(output, markdown(workloads, samples, workers))
     console.log(`Wrote ${output}`)
-    if (workloads.some((suite) => selectedPools.some((pool) => !comparable(runsOf(suite, pool), runsOf(suite, 'vitest'))))) {
+    if (workloads.some((suite) => !comparable(runsOf(suite, 'workers'), runsOf(suite, 'vitest')))) {
       process.exitCode = 1
     }
   } finally {

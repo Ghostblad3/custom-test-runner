@@ -4,9 +4,6 @@
  * Each app's own vite.config.ts is used unchanged (test.isolate: false, test.pool: 'threads'),
  * so the runner's worker_threads pool is what executes the tests. No resource capture.
  *   Each app's scripts/compile-cache.mjs is preloaded with --import, as in the app's own npm "test" script.
- *   --isolate            pass --isolate to the runner (test.isolate: true, one module context per file)
- *   --no-isolate         pass --no-isolate to the runner (test.isolate: false)
- *   [file-filter...]     optional test file filters passed to every app
  */
 import { spawn } from 'node:child_process'
 import { createWriteStream, existsSync, mkdirSync, readFileSync } from 'node:fs'
@@ -20,29 +17,6 @@ const benchmarksRoot = resolve(process.env.REACT_EXPERIMENTAL_DIR ?? join(repoRo
 const APPS = ['react-app', 'react-app-global-mui-mocks', 'react-app-heavy-barrelled']
 const SUMMARY = /^(\d+) passed, (\d+) failed, (\d+) skipped, (\d+) todo$/gm
 
-const USAGE = `Usage: pnpm bench:react-experimental [--isolate | --no-isolate] [file-filter...]
-
-  Runs ${APPS.join(', ')} with custom-test-runner. Without a flag, each app's vite.config.ts decides
-  (isolate: false, pool: 'threads'). No resource capture.
-  --isolate        run with isolate: true (one module context per file)
-  --no-isolate     run with isolate: false (worker threads share contexts)
-  file-filter...   optional test file filters forwarded to every app
-  REACT_EXPERIMENTAL_DIR=<dir> override the benchmarks path (default: ./react-experimental-benchmarks)`
-
-function parseArgs(argv) {
-  // --isolate / --no-isolate are passed to the runner; without either, each app's config decides (isolate: false).
-  const opts = { help: false, isolate: undefined, filters: [] }
-  for (const arg of argv) {
-    if (arg === '--') continue
-    else if (arg === '--help' || arg === '-h') opts.help = true
-    else if (arg === '--isolate') opts.isolate = true
-    else if (arg === '--no-isolate') opts.isolate = false
-    else if (arg.startsWith('-')) throw new Error(`Unknown option: ${arg}`)
-    else opts.filters.push(arg)
-  }
-  return opts
-}
-
 function formatDuration(seconds) {
   if (seconds < 60) return `${seconds.toFixed(1)}s`
   const minutes = Math.floor(seconds / 60)
@@ -50,13 +24,12 @@ function formatDuration(seconds) {
 }
 
 /** Runs one app to completion (no timeout) and returns its counts and wall time. */
-function runApp(name, runDir, opts) {
+function runApp(name, runDir) {
   const appRoot = join(benchmarksRoot, name)
   const logFile = join(runDir, `${name}.log`)
   const log = createWriteStream(logFile)
   const started = performance.now()
-  const isolateFlag = opts.isolate === undefined ? [] : [opts.isolate ? '--isolate' : '--no-isolate']
-  const args = [runnerCli, 'run', '--root', '.', '--vitest-alias', ...isolateFlag, ...opts.filters]
+  const args = [runnerCli, 'run', '--root', '.', '--vitest-alias']
 
   return new Promise((resolvePromise, reject) => {
     // Same preload as the app's own "test" script, so the runner gets the compiled-JS cache too.
@@ -98,11 +71,6 @@ function printTable(results) {
 }
 
 async function main() {
-  const opts = parseArgs(process.argv.slice(2))
-  if (opts.help) {
-    console.log(USAGE)
-    return
-  }
   if (!existsSync(runnerCli)) throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`)
   for (const name of APPS) {
     const appRoot = join(benchmarksRoot, name)
@@ -115,9 +83,8 @@ async function main() {
 
   const results = []
   for (const name of APPS) {
-    const mode = opts.isolate === undefined ? 'isolate: false from config' : `--${opts.isolate ? '' : 'no-'}isolate`
-    console.log(`\n== running ${name} (${mode}) in ${join(benchmarksRoot, name)} ==`)
-    const result = await runApp(name, runDir, opts)
+    console.log(`\n== running ${name} (workers, isolate: false) in ${join(benchmarksRoot, name)} ==`)
+    const result = await runApp(name, runDir)
     results.push(result)
     const tests = result.counts
       ? `${result.counts.passed} passed, ${result.counts.failed} failed, ${result.counts.skipped} skipped, ${result.counts.todo} todo`

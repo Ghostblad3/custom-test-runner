@@ -1,6 +1,6 @@
 import { types } from 'node:util'
 import { fn, spyOn, isMockFunction, mocked, clearAllMocks, resetAllMocks, restoreAllMocks, settled, type FunctionLike, type Mock } from './vi/spy.js'
-import { when } from './conditions.js'
+import { when } from './vi/conditions.js'
 import { automock as createAutomock } from './vi/automock.js'
 import { waitForResult as pollResult, type WaitForOptions } from './vi/wait-for.js'
 import {

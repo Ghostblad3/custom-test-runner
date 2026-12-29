@@ -1,6 +1,5 @@
-import type { Clock } from '@sinonjs/fake-timers'
+import { type Clock,install,withGlobal } from '@sinonjs/fake-timers'
 import { syncBuiltinESMExports } from 'node:module'
-import { install, withGlobal } from '@sinonjs/fake-timers'
 
 type TimerOptions = NonNullable<Parameters<typeof install>[0]>
 type FakeMethod = NonNullable<TimerOptions['toFake']>[number]

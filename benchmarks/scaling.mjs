@@ -107,14 +107,13 @@ test('range ${index}', () => {
   const summary = scenarios.map(scenario => {
     const selected = runs.filter(run => run.files === scenario.files
       && run.workers === scenario.workers && run.isolate === scenario.isolate)
-    return {
-      ...scenario,
+    return Object.assign({}, scenario, {
       wall: median(selected.map(run => run.wall)),
       min: Math.min(...selected.map(run => run.wall)),
       max: Math.max(...selected.map(run => run.wall)),
       cpu: median(selected.map(run => run.cpu)),
       rssMiB: median(selected.map(run => run.rssMiB)),
-    }
+    })
   })
   const report = {
     date: new Date().toISOString(), node: process.version, cpus: availableParallelism(),

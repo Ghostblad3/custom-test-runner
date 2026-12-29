@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import type { Environment } from './config.js'
+import type { Environment } from '../config.js'
 import type { WorkerOptions } from './protocol.js'
 
 interface DOMWindow {
@@ -11,11 +11,11 @@ interface DOMWindow {
   close: () => void
 }
 
-const preferWindow = new Set([
+const windowPreferredGlobals = new Set([
   'AbortController', 'AbortSignal', 'CustomEvent', 'DOMException', 'Event', 'EventTarget',
   'FormData', 'File', 'Blob', 'Headers', 'MessageEvent', 'ErrorEvent', 'navigator', 'localStorage', 'sessionStorage',
 ])
-const skip = new Set(['global', 'globalThis', 'window', 'self', 'top', 'parent', 'undefined', 'NaN', 'Infinity'])
+const excludedWindowGlobals = new Set(['global', 'globalThis', 'window', 'self', 'top', 'parent', 'undefined', 'NaN', 'Infinity'])
 const nativeFetchGlobals = new Set(['Headers', 'AbortController', 'AbortSignal'])
 
 function bridgeEventSignals(window: DOMWindow) {
@@ -152,7 +152,7 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
 
     for (const key of keys) {
       if (nativeFetch && nativeFetchGlobals.has(key) && key in target) continue
-      if (skip.has(key) || (key in target && !preferWindow.has(key))) continue
+      if (excludedWindowGlobals.has(key) || (key in target && !windowPreferredGlobals.has(key))) continue
 
       define(key, {
         get: () => {
