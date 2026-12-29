@@ -24,7 +24,7 @@
     "import/first": "error",
     "import/named": "error",
     "oxc/no-accumulating-spread": "warn",
-    "eslint/no-await-in-loop": "warn",
+    "eslint/no-await-in-loop": "off",
     "oxc/no-map-spread": "warn",
     "eslint/no-useless-call": "warn",
     "unicorn/prefer-array-find": "warn",
