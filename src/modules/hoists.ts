@@ -110,7 +110,13 @@ function collectHoists(ast: ESTree.Program) {
         : statement.type === 'VariableDeclaration'
           ? statement.declarations.map((declaration) => declaration.init)
           : []
-    const calls = candidates.map(getHoistableCall).filter((call) => call !== undefined)
+    const calls: ESTree.CallExpression[] = []
+
+    for (let j = 0, m = candidates.length; j < m; j++) {
+      const call = getHoistableCall(candidates[j])
+
+      if (call) calls.push(call)
+    }
 
     if (calls.length) matches.set(statement, calls)
 

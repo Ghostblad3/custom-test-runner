@@ -157,7 +157,17 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
    */
   const disposition = (task: Task) => statuses.get(task) ?? resolveStatus(task)
   const runnableTests = new Set(tests.filter((task) => statuses.get(task) === 'passed'))
-  const activeSuites = new Set<Suite>([...runnableTests].flatMap((task) => lineage(task).filter(isSuite)))
+  const activeSuites = new Set<Suite>()
+
+  for (const task of runnableTests) {
+    const chain = lineage(task)
+
+    for (let i = 0, n = chain.length; i < n; i++) {
+      const entry = chain[i]
+
+      if (isSuite(entry)) activeSuites.add(entry)
+    }
+  }
 
   if (runnableTests.size) activeSuites.add(root)
 

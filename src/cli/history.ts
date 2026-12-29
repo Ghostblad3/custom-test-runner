@@ -18,7 +18,13 @@ export function planScheduleFromHistory(
   try {
     history = JSON.parse(readFileSync(historyFile, 'utf8'))
   } catch {}
-  const knownDurations = files.map((file) => history[file]).filter((ms): ms is number => typeof ms === 'number')
+  const knownDurations: number[] = []
+
+  for (let i = 0, n = files.length; i < n; i++) {
+    const duration = history[files[i]]
+
+    if (typeof duration === 'number') knownDurations.push(duration)
+  }
   if (!knownDurations.length) return undefined
   const averageDuration = knownDurations.reduce((a, b) => a + b, 0) / knownDurations.length
   const cost = files.map((file) => history[file] ?? averageDuration)

@@ -61,5 +61,16 @@ export async function discoverTestFiles(
  * @returns The string[] produced by resolveSetupFiles.
  */
 export function resolveSetupFiles(root: string, setupFiles: string | string[] | undefined): string[] {
-  return [setupFiles ?? []].flat().map((path) => (isAbsolute(path) ? path : resolve(root, path)))
+  if (setupFiles === undefined) return []
+
+  const paths = typeof setupFiles === 'string' ? [setupFiles] : setupFiles
+  const resolved: string[] = []
+
+  for (let i = 0, n = paths.length; i < n; i++) {
+    const path = paths[i]
+
+    resolved.push(isAbsolute(path) ? path : resolve(root, path))
+  }
+
+  return resolved
 }
