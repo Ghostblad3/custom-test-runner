@@ -248,7 +248,8 @@ function applyProperties(context: MatcherContext, actual: unknown, properties: o
       'asymmetricMatch' in expectedProperties &&
       typeof expectedProperties.asymmetricMatch === 'function'
     ) {
-      if (!expectedProperties.asymmetricMatch(value)) throw new Error('Snapshot properties did not match received value')
+      if (!expectedProperties.asymmetricMatch(value))
+        throw new Error('Snapshot properties did not match received value')
 
       return expectedProperties
     }

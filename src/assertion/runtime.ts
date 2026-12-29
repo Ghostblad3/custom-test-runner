@@ -143,7 +143,8 @@ function createAsymmetricMatchers(negate: boolean) {
      * @param expected Expected value used for comparison.
      * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
      */
-    objectContaining: (expected: object) => createAsymmetricMatcher('ObjectContaining', (value) => subset(value, expected)),
+    objectContaining: (expected: object) =>
+      createAsymmetricMatcher('ObjectContaining', (value) => subset(value, expected)),
     /**
      * array containing.
      * @param expected Expected value used for comparison.
@@ -160,7 +161,10 @@ function createAsymmetricMatchers(negate: boolean) {
      * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
      */
     arrayOf: (expected: unknown) =>
-      createAsymmetricMatcher('ArrayOf', (value) => Array.isArray(value) && value.every((entry) => equals(entry, expected))),
+      createAsymmetricMatcher(
+        'ArrayOf',
+        (value) => Array.isArray(value) && value.every((entry) => equals(entry, expected)),
+      ),
     /**
      * string containing.
      * @param expected Expected value used for comparison.
@@ -174,7 +178,10 @@ function createAsymmetricMatchers(negate: boolean) {
      * @returns Returns a value of type { $$typeof: symbol; asymmetricMatch: (value: unknown) => boolean; toString: () => string; toAsymmetricMatcher: () => string; }.
      */
     stringMatching: (expected: string | RegExp) =>
-      createAsymmetricMatcher('StringMatching', (value) => typeof value === 'string' && new RegExp(expected).test(value)),
+      createAsymmetricMatcher(
+        'StringMatching',
+        (value) => typeof value === 'string' && new RegExp(expected).test(value),
+      ),
     /**
      * close to.
      * @param expected Expected value used for comparison.

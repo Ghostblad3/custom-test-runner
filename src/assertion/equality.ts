@@ -87,9 +87,11 @@ function compare(
 
   const expectedTag = Object.prototype.toString.call(expected)
 
-  if ((!partial || expectedTag !== '[object Object]') && Object.prototype.toString.call(actual) !== expectedTag) return false
+  if ((!partial || expectedTag !== '[object Object]') && Object.prototype.toString.call(actual) !== expectedTag)
+    return false
   if (actual instanceof Error && expected instanceof Error && !partial) return actual.message === expected.message
-  if (Array.isArray(actual) && Array.isArray(expected) && (strict || partial) && actual.length !== expected.length) return false
+  if (Array.isArray(actual) && Array.isArray(expected) && (strict || partial) && actual.length !== expected.length)
+    return false
 
   seen ??= new Map()
   seen.set(actual, expected)
@@ -113,7 +115,11 @@ function compare(
       return true
     }
 
-    if (expectedTag !== '[object Object]' && expectedTag !== '[object Array]' && !(partial && expected instanceof Error)) {
+    if (
+      expectedTag !== '[object Object]' &&
+      expectedTag !== '[object Array]' &&
+      !(partial && expected instanceof Error)
+    ) {
       return isDeepStrictEqual(actual, expected)
     }
 

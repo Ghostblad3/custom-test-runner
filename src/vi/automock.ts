@@ -42,7 +42,8 @@ export function automock(module: unknown, spy: boolean, createMock: MockFactory)
    * @returns The unknown produced by copy.
    */
   function copy(sourceValue: unknown): unknown {
-    if ((typeof sourceValue !== 'object' || sourceValue === null) && typeof sourceValue !== 'function') return sourceValue
+    if ((typeof sourceValue !== 'object' || sourceValue === null) && typeof sourceValue !== 'function')
+      return sourceValue
     if (seen.has(sourceValue)) return seen.get(sourceValue)
     if (typeof sourceValue === 'function') return copyFunction(sourceValue)
     if (Array.isArray(sourceValue)) return spy ? sourceValue : []
@@ -72,13 +73,13 @@ export function automock(module: unknown, spy: boolean, createMock: MockFactory)
   function copyFunction(value: Function): Mock {
     const mock: Mock = createMock(
       spy
-        /**
-         * function.
-         * @param this Receiver value used as the function context.
-         * @param args Arguments supplied to the function or mock call.
-         * @returns The unknown produced by function.
-         */
-        ? function (this: unknown, ...args: unknown[]): unknown {
+        ? /**
+           * function.
+           * @param this Receiver value used as the function context.
+           * @param args Arguments supplied to the function or mock call.
+           * @returns The unknown produced by function.
+           */
+          function (this: unknown, ...args: unknown[]): unknown {
             return this instanceof mock ? Reflect.construct(value, args, mock) : Reflect.apply(value, this, args)
           }
         : undefined,

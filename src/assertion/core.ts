@@ -180,7 +180,8 @@ export const coreMatchers = {
    * @param precision Number of decimal places used for comparison.
    * @returns Returns a value of type { pass: boolean; message: () => string; }.
    */
-  toBeCloseTo: (a: number, b: number, precision?: number) => matcherResult(closeTo(a, b, precision), a, 'to be close to', b),
+  toBeCloseTo: (a: number, b: number, precision?: number) =>
+    matcherResult(closeTo(a, b, precision), a, 'to be close to', b),
   /**
    * to be greater than.
    * @param a Received value being checked.
@@ -277,7 +278,8 @@ export const coreMatchers = {
     let value = a
 
     for (let i = 0, n = parts.length; i < n; i++) {
-      if (value == null || !Reflect.has(Object(value), parts[i])) return matcherResult(false, a, 'to have property', path)
+      if (value == null || !Reflect.has(Object(value), parts[i]))
+        return matcherResult(false, a, 'to have property', path)
 
       value = Reflect.get(Object(value), parts[i])
     }
@@ -357,7 +359,8 @@ export const coreMatchers = {
    * @param args Arguments supplied to the function or mock call.
    * @returns Returns a value of type { pass: boolean; message: () => string; }.
    */
-  toHaveBeenNthCalledWith: (value: unknown, n: number, ...args: unknown[]) => calledWith(value, args, zeroBasedCallIndex(n)),
+  toHaveBeenNthCalledWith: (value: unknown, n: number, ...args: unknown[]) =>
+    calledWith(value, args, zeroBasedCallIndex(n)),
   /**
    * Checks whether a mock returned from at least one call.
    * @param value Value being processed.
@@ -402,5 +405,6 @@ export const coreMatchers = {
    * @param expected Expected value used for comparison.
    * @returns Returns a value of type { pass: boolean; message: () => string; }.
    */
-  toHaveNthReturnedWith: (value: unknown, n: number, expected: unknown) => returnedWith(value, expected, zeroBasedCallIndex(n)),
+  toHaveNthReturnedWith: (value: unknown, n: number, expected: unknown) =>
+    returnedWith(value, expected, zeroBasedCallIndex(n)),
 }

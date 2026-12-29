@@ -68,11 +68,11 @@ function registerTest(mode: Mode) {
   }
 
   return Object.assign(register, {
-  /**
-   * Registers one test for each row and passes that row to its callback.
-   * @param rows Data values used to create individual tests.
-   * @returns A registrar that names each row and calls the body with its value and test context.
-   */
+    /**
+     * Registers one test for each row and passes that row to its callback.
+     * @param rows Data values used to create individual tests.
+     * @returns A registrar that names each row and calls the body with its value and test context.
+     */
     for<T>(rows: readonly T[]) {
       return (name: string, body: (row: T, context: TestContext) => unknown, options?: number | TestOptions) => {
         for (let index = 0, n = rows.length; index < n; index++) {
