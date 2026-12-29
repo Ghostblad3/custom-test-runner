@@ -140,7 +140,8 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
     }
     fetchResult = ahead !== undefined ? Promise.resolve(ahead) : send(message)
     fetched.set(key, fetchResult)
-    fetchResult.catch(() => fetched.delete(key))
+    // Drop failed requests from the cache so a later request can retry; the caller owns the original promise.
+    void fetchResult.catch(() => fetched.delete(key))
   }
 
   return fetchResult

@@ -93,7 +93,7 @@ export async function main(prewarmed?: PrewarmedWorker) {
 
   if (vm) await prewarmed?.discard()
 
-  // Built in the background: workers use the bundle once it exists, so the first run is not delayed.
+  // Build opportunistically: workers use the bundle once it exists, and buildDomBundle handles failures internally.
   if (mode === 'jsdom' || (mode === 'happy-dom' && !vm))
     void import('../runtime/dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
 

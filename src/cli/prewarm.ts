@@ -112,6 +112,7 @@ export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
     take() {
       const taken = alive ? worker : undefined
 
+      // An exited prewarm worker has no useful result; terminate it without blocking this synchronous handoff.
       if (!taken) void worker?.terminate()
 
       worker = undefined

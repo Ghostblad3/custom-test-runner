@@ -155,7 +155,8 @@ export function fn(implementation?: FunctionLike): FunctionLike {
       state.results[index] = { type: 'return', value: returnedValue }
 
       if (types.isPromise(returnedValue) && !settled.has(returnedValue)) {
-        returnedValue.then(
+        // Record settlement for mock inspection while returning the original promise unchanged.
+        void returnedValue.then(
           (value) => {
             settled.set(returnedValue, { type: 'fulfilled', value })
           },

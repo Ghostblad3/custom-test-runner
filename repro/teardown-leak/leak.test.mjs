@@ -11,7 +11,8 @@ function mount() {
     unmount() {
       if (!this.dirty) return
       // Save-on-leave: the save starts after an await, as the real hook's does.
-      Promise.resolve().then(() => save(this.version))
+      // The next test checks that this detached save settles before it runs.
+      void Promise.resolve().then(() => save(this.version))
     },
     version: 3,
   }

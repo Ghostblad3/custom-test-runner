@@ -143,7 +143,8 @@ async function importEnvironment(root: string, environment: Environment, bundle?
 export function preloadEnvironment(root: string, environment: Environment): void {
   if (environment === 'node') return
 
-  importEnvironment(root, environment).catch(() => {})
+  // Preloading is speculative; normal setup reports any environment load failure.
+  void importEnvironment(root, environment).catch(() => {})
 }
 
 /**
