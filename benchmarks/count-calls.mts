@@ -1,6 +1,6 @@
 // Builds an instrumented copy of src/ (in .instrumented/) where every function increments a
 // per-process counter, runs the vueuse "unit" project once with it, and writes a markdown report.
-import { execFileSync, spawnSync } from 'node:child_process'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'

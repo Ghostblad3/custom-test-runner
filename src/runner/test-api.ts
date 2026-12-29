@@ -1,6 +1,6 @@
 import { collect } from './collection.js'
 import type { Mode, TestCallback, TestContext, TestOptions } from './types.js'
-import { each, formatTitle } from './each.js'
+import { formatTitle } from './each.js'
 import { modifiers } from './modifiers.js'
 
 /** Creates a test registration function for the requested execution mode. */

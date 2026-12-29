@@ -1,15 +1,15 @@
-import type { createRuntime } from './file-runtime.js'
-import type { WorkerOptions } from './protocol.js'
-import { AsyncLocalStorage } from 'node:async_hooks'
+import type { createRuntime } from './runtime/file-runtime.js'
+import type { WorkerOptions } from './runtime/protocol.js'
 import { readFileSync } from 'node:fs'
-import { Module as CommonJsModule, createRequire, findPackageJSON, isBuiltin } from 'node:module'
-import { basename, dirname, extname } from 'node:path'
+import { Module as CommonJsModule, createRequire, isBuiltin } from 'node:module'
+import { dirname, extname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { types } from 'node:util'
 import { constants, createContext, Script, SyntheticModule, type Module } from 'node:vm'
-import * as environment from './environment.js'
-import { virtualModules } from './commonjs-mocks.js'
+import * as environment from './runtime/environment.js'
+import { virtualModules } from './modules/commonjs-mocks.js'
 import { compileModule } from './vm-compiler.js'
+import { compileCommonJsScript, dynamicImportScope, isEsmFile } from './runtime/vm-commonjs.js'
 import * as vite from 'vite/module-runner'
 
 type Namespace = Record<string, unknown>
@@ -22,15 +22,12 @@ interface EsmEntry {
   evaluation?: Promise<void>
 }
 
-const runtime = new URL('./file-runtime.js', import.meta.url).href
+const runtime = new URL('./runtime/file-runtime.js', import.meta.url).href
 const api = new URL('./index.js', import.meta.url).href
-const dom = new URL('./environment.js', import.meta.url).href
+const dom = new URL('./runtime/environment.js', import.meta.url).href
 const viteRunner = import.meta.resolve('vite/module-runner')
 const rolldownUtils = import.meta.resolve('rolldown/utils')
 const hostRequire = createRequire(import.meta.url)
-// Keep compilation artifacts, never namespaces or evaluated user exports.
-const scripts = new Map<string, Script>()
-const importer = new AsyncLocalStorage<(id: string, parent: string) => Promise<Module>>()
 // Vite's SSR wrapper: the transformed module calls these names, which the registry supplies.
 const signature = [
   vite.ssrImportKey,
@@ -40,40 +37,6 @@ const signature = [
   vite.ssrExportNameKey,
   vite.ssrImportMetaKey,
 ].join(',')
-
-function commonJsScript(filename: string, domBundle: WorkerOptions['domBundle'], code?: string) {
-  let script = code === undefined ? scripts.get(filename) : undefined
-
-  if (!script) {
-    const source = (code ?? readFileSync(filename, 'utf8')).replace(/^#![^\n]*/, '')
-    const url = pathToFileURL(filename).href
-
-    script = new Script(`(function(exports, require, module, __filename, __dirname) {${source}\n})`, {
-      filename,
-      importModuleDynamically(id) {
-        const load = importer.getStore()
-
-        if (!load) throw new Error(`Import outside an active test file: ${id}`)
-
-        return load(id, url)
-      },
-    })
-
-    if (code === undefined && (filename === domBundle || url.includes('/node_modules/'))) scripts.set(filename, script)
-  }
-
-  return script
-}
-
-function isEsm(filename: string, url: string): boolean {
-  if (filename.endsWith('.mjs')) return true
-  if (!filename.endsWith('.js')) return false
-
-  // With no package.json above the file, findPackageJSON returns the file itself, which is not JSON.
-  const manifest = findPackageJSON(url)
-
-  return !!manifest && basename(manifest) === 'package.json' && JSON.parse(readFileSync(manifest, 'utf8')).type === 'module'
-}
 
 function namespaceOf(value: unknown, defaultExport: unknown = value): Namespace {
   const namespace: Namespace = Object.create(null)
@@ -150,8 +113,8 @@ function createRegistry(options: WorkerOptions) {
   }
 
   function loadJavaScript(mod: NodeJS.Module, filename: string) {
-    if (options.vmNative && isEsm(filename, pathToFileURL(filename).href)) mod.exports = hostRequire(filename)
-    else execute(mod, commonJsScript(filename, options.domBundle), filename)
+    if (options.vmNative && isEsmFile(filename, pathToFileURL(filename).href)) mod.exports = hostRequire(filename)
+    else execute(mod, compileCommonJsScript(filename, options.domBundle), filename)
   }
 
   const extensions: NodeJS.RequireExtensions = {
@@ -168,7 +131,7 @@ function createRegistry(options: WorkerOptions) {
     static createRequire = localRequire
 
     _compile(code: string, filename: string) {
-      execute(this, commonJsScript(filename, options.domBundle, code), filename)
+      execute(this, compileCommonJsScript(filename, options.domBundle, code), filename)
     }
   }
 
@@ -235,7 +198,7 @@ function createRegistry(options: WorkerOptions) {
 
     const filename = fileURLToPath(url)
 
-    if (isEsm(filename, url)) return undefined
+    if (isEsmFile(filename, url)) return undefined
 
     return namespaceOf(localRequire(url)(filename))
   }
@@ -362,14 +325,14 @@ export async function createSharedRuntime(options: WorkerOptions, request: Param
   if (options.vmNative) patchRegExp()
 
   const { load, importEntry, compile } = createRegistry(options)
-  const instance = await importer.run(load, async () => {
-    const { createRuntime } = (await importEntry(runtime, import.meta.url)) as typeof import('./file-runtime.js')
+  const instance = await dynamicImportScope.run(load, async () => {
+    const { createRuntime } = (await importEntry(runtime, import.meta.url)) as typeof import('./runtime/file-runtime.js')
 
     return createRuntime(structuredClone(options), request, compile)
   })
 
   return {
-    run: (file: string) => importer.run(load, () => instance.run(file)),
-    close: () => importer.run(load, () => instance.close()),
+    run: (file: string) => dynamicImportScope.run(load, () => instance.run(file)),
+    close: () => dynamicImportScope.run(load, () => instance.close()),
   }
 }

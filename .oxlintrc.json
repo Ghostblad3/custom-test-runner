@@ -1,0 +1,39 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "react-experimental-benchmarks/**"
+  ],
+  "rules": {
+    "eslint/no-unused-vars": "error",
+    "eslint/eqeqeq": [
+      "error",
+      "always",
+      {
+        "null": "ignore"
+      }
+    ],
+    "eslint/no-var": "error",
+    "eslint/prefer-const": "error",
+    "eslint/no-unneeded-ternary": "error",
+    "eslint/no-useless-concat": "error",
+    "import/no-cycle": "error",
+    "import/no-duplicates": [
+      "error",
+      {
+        "preferInline": true
+      }
+    ],
+    "import/first": "error",
+    "import/named": "error",
+    "eslint/no-await-in-loop": "off"
+  },
+  "plugins": [
+    "oxc",
+    "typescript",
+    "unicorn",
+    "import"
+  ],
+  "categories": {
+    "perf": "warn"
+  }
+}

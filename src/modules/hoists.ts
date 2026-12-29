@@ -1,6 +1,5 @@
-import type { ESTree } from 'rolldown/utils'
+import { type ESTree,parseSync,Visitor } from 'rolldown/utils'
 import MagicString from 'magic-string'
-import { parseSync, Visitor } from 'rolldown/utils'
 import { ssrDynamicImportKey, ssrImportKey } from 'vite/module-runner'
 
 /** Identifies an AST identifier without treating similarly named properties as bindings. */
@@ -9,7 +8,7 @@ function isNamed(node: ESTree.Node, name: string): boolean {
 }
 
 /** Recognizes mock APIs that Vite must move ahead of static imports. */
-function hoistCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
+function getHoistableCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
   if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return
 
   const { object, property } = node.callee
@@ -27,7 +26,7 @@ function hoistCall(node?: ESTree.Expression | null): ESTree.CallExpression | und
 }
 
 /** Finds imports of the runner API that need to move beside hoisted mock calls. */
-function importCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
+function getDynamicImportCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
   if (
     node?.type === 'AwaitExpression' &&
     node.argument.type === 'CallExpression' &&
@@ -38,7 +37,7 @@ function importCall(node?: ESTree.Expression | null): ESTree.CallExpression | un
 }
 
 /** Replaces transformed dynamic imports with the literal IDs consumed by mock registration. */
-function rewriteTarget(call: ESTree.CallExpression, source: MagicString): void {
+function rewriteMockImportArgument(call: ESTree.CallExpression, source: MagicString): void {
   const first = call.arguments[0]
 
   if (first?.type !== 'CallExpression' || !isNamed(first.callee, ssrDynamicImportKey)) return
@@ -59,7 +58,7 @@ function rewriteDynamicMocks(ast: ESTree.Program, source: MagicString): void {
         call.callee.type === 'MemberExpression' &&
         (isNamed(call.callee.property, 'doMock') || isNamed(call.callee.property, 'doUnmock'))
       ) {
-        rewriteTarget(call, source)
+        rewriteMockImportArgument(call, source)
       }
     },
   }).visit(ast)
@@ -78,7 +77,7 @@ function collectHoists(ast: ESTree.Program) {
         : statement.type === 'VariableDeclaration'
           ? statement.declarations.map((declaration) => declaration.init)
           : []
-    const calls = candidates.map(hoistCall).filter((call) => call !== undefined)
+    const calls = candidates.map(getHoistableCall).filter((call) => call !== undefined)
 
     if (calls.length) matches.set(statement, calls)
 
@@ -114,10 +113,10 @@ function extractHoists(
     const declarations = statement.type === 'VariableDeclaration' ? statement.declarations : []
     const calls = matches.get(statement) ?? []
 
-    for (let j = 0, m = calls.length; j < m; j++) rewriteTarget(calls[j], source)
+    for (let j = 0, m = calls.length; j < m; j++) rewriteMockImportArgument(calls[j], source)
 
     const apiImport = declarations.some(
-      ({ id, init }) => id.type === 'Identifier' && bindingNames.has(id.name) && importCall(init),
+      ({ id, init }) => id.type === 'Identifier' && bindingNames.has(id.name) && getDynamicImportCall(init),
     )
 
     if (!apiImport && !calls.length) continue

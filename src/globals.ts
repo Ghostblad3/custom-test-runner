@@ -16,4 +16,3 @@ declare global {
   const vitest: typeof api.vitest
 }
 
-export {}

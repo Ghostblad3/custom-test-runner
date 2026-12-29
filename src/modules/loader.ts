@@ -1,15 +1,10 @@
-import type { FetchResult, ModuleEvaluator, ModuleRunnerTransport } from 'vite/module-runner'
-import type { ResolveMessage } from './protocol.js'
-import { resolveKey } from './resolve-key.js'
-import type { MockEntry } from './vi.js'
-import { builtinModules, createRequire } from 'node:module'
-import { dirname, isAbsolute, resolve as resolvePath } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import {
+  type FetchResult,
+  type ModuleEvaluator,
+  type ModuleRunnerTransport,
   ESModulesEvaluator,
   ModuleRunner,
   createNodeImportMeta,
-  normalizeModuleId,
   ssrDynamicImportKey,
   ssrExportAllKey,
   ssrExportNameKey,
@@ -17,9 +12,15 @@ import {
   ssrImportKey,
   ssrModuleExportsKey,
 } from 'vite/module-runner'
+import type { ResolveMessage } from '../runtime/protocol.js'
+import { resolveKey } from './resolve-key.js'
+import { writeSync } from 'node:fs'
+import { builtinModules, createRequire } from 'node:module'
+import { dirname, resolve as resolvePath } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createCommonJsMocks } from './commonjs-mocks.js'
 import { createManualMockFinder } from './manual-mocks.js'
-import { attachModuleMocks, automock } from './vi.js'
+import { attachModuleMocks, automock, type MockEntry } from '../vi.js'
 
 type Module = Record<string, unknown>
 type Resolve = (id: string, importer: string) => Promise<string>
@@ -45,74 +46,74 @@ export function createModuleLoader(
   ) => Promise<FetchResult | string>,
   compile?: (id: string, code: string, signature: string) => (...args: unknown[]) => Promise<void>,
 ) {
-  const base = new ESModulesEvaluator()
+  const defaultEvaluator = new ESModulesEvaluator()
   const require = createRequire(import.meta.url)
   const findMock = createManualMockFinder()
   const commonjs = createCommonJsMocks(root, findMock)
-  const contexts = new Map<string, DynamicImport>()
+  const dynamicImportsByModule = new Map<string, DynamicImport>()
   // createRequire costs more than a small module's evaluation. Files re-evaluate shared modules with the same
   // importer path, so the require function for a path is reused.
-  const requires = new Map<string, ReturnType<typeof createRequire>>()
-  const requireFor = (file: string) => {
-    let value = requires.get(file)
+  const requireByFile = new Map<string, ReturnType<typeof createRequire>>()
+  const getRequireForFile = (file: string) => {
+    let value = requireByFile.get(file)
 
-    if (!value) requires.set(file, (value = createRequire(file)))
+    if (!value) requireByFile.set(file, (value = createRequire(file)))
 
     return value
   }
-  const registry = new Map<string, MockEntry>()
-  const manualPaths = new WeakMap<MockEntry, string>()
-  const resolution = new Map<string, Promise<string>>()
-  const pending: (() => Promise<void>)[] = []
-  let flushing: Promise<void> | undefined
+  const mockRegistry = new Map<string, MockEntry>()
+  const manualMockPaths = new WeakMap<MockEntry, string>()
+  const resolutionCache = new Map<string, Promise<string>>()
+  const pendingMockOperations: (() => Promise<void>)[] = []
+  let mockFlushInProgress: Promise<void> | undefined
   let mockedInFile = false
-  let baseline = new Set<string>()
-  const normalize = (id: string) => (id.startsWith('file://') ? fileURLToPath(id) : id)
+  let baselineModuleIds = new Set<string>()
+  const normalizeModuleId = (id: string) => (id.startsWith('file://') ? fileURLToPath(id) : id)
   const resolve: Resolve = (id, from) => {
-    const importer = normalize(from)
+    const importer = normalizeModuleId(from)
     const key = resolveKey(id, importer)
-    let result = resolution.get(key)
+    let result = resolutionCache.get(key)
 
     if (!result) {
       result = request({ kind: 'resolve', id, importer }).then((path) => {
         if (typeof path !== 'string') throw new Error(`Unexpected resolution for ${id}`)
 
-        return normalize(path)
+        return normalizeModuleId(path)
       })
-      resolution.set(key, result)
+      resolutionCache.set(key, result)
     }
 
     return result
   }
 
-  async function flush() {
-    if (flushing) await flushing
-    if (!pending.length) return
+  async function flushMockOperations() {
+    if (mockFlushInProgress) await mockFlushInProgress
+    if (!pendingMockOperations.length) return
 
-    flushing = (async () => {
-      while (pending.length) await pending.shift()?.()
+    mockFlushInProgress = (async () => {
+      while (pendingMockOperations.length) await pendingMockOperations.shift()?.()
     })()
 
     try {
-      await flushing
+      await mockFlushInProgress
     } finally {
-      flushing = undefined
+      mockFlushInProgress = undefined
     }
   }
 
-  function original<T>(id: string, importer: string): Promise<T> {
-    const dynamicImport = contexts.get(normalize(importer))
+  function importOriginalModule<T>(id: string, importer: string): Promise<T> {
+    const dynamicImport = dynamicImportsByModule.get(normalizeModuleId(importer))
 
     if (!dynamicImport) throw new Error(`No module context for ${importer}`)
 
     return dynamicImport(id) as Promise<T>
   }
 
-  function evaluate(entry: MockEntry, load: () => Promise<Module>) {
+  function evaluateMock(entry: MockEntry, load: () => Promise<Module>) {
     return (entry.result ??= Promise.resolve().then(async () => {
       if (entry.factory) return entry.factory(load)
 
-      const manual = manualPaths.get(entry)
+      const manual = manualMockPaths.get(entry)
 
       if (manual) return runner.import(manual)
 
@@ -120,36 +121,36 @@ export function createModuleLoader(
     }))
   }
 
-  function registerEsm(id: string, key: string, entry: MockEntry) {
+  function registerEsmMock(id: string, key: string, entry: MockEntry) {
     if (!entry.factory && !entry.spy) {
       const manual = findMock(root, id, key)
 
-      if (manual) manualPaths.set(entry, manual)
+      if (manual) manualMockPaths.set(entry, manual)
     }
 
-    registry.set(key, entry)
+    mockRegistry.set(key, entry)
   }
 
   // Vitest accepts a mock for a path that does not exist, so an unresolved path keys by its own location.
-  async function mockKey(id: string, importer: string): Promise<string> {
+  async function resolveMockKey(id: string, importer: string): Promise<string> {
     try {
       return await resolve(id, importer)
     } catch (error) {
       if (!id.startsWith('.')) throw error
 
-      return resolvePath(dirname(normalize(importer)), id)
+      return resolvePath(dirname(normalizeModuleId(importer)), id)
     }
   }
 
-  async function substitute<T>(id: string, importer: string, real: () => Promise<T>) {
-    if (pending.length || flushing) await flush()
-    if (!registry.size || id === 'custom-test-runner') return real()
+  async function importWithMocks<T>(id: string, importer: string, real: () => Promise<T>) {
+    if (pendingMockOperations.length || mockFlushInProgress) await flushMockOperations()
+    if (!mockRegistry.size || id === 'custom-test-runner') return real()
 
-    const entry = registry.get(await mockKey(id, importer))
+    const entry = mockRegistry.get(await resolveMockKey(id, importer))
 
     if (!entry) return real()
 
-    const mock = await evaluate(entry, () => real() as Promise<Module>)
+    const mock = await evaluateMock(entry, () => real() as Promise<Module>)
 
     if (typeof mock !== 'object' || mock === null)
       throw new TypeError(`Mock for ${id} must return an object`)
@@ -169,7 +170,7 @@ export function createModuleLoader(
   const evalStats = process.env.CTR_WORKER_STATS ? { evals: 0, bytes: 0, ids: new Map<string, number>() } : undefined
 
   const evaluator: ModuleEvaluator = {
-    startOffset: base.startOffset,
+    startOffset: defaultEvaluator.startOffset,
     runExternalModule: (file) => import(file),
     async runInlinedModule(context, code, module) {
       if (evalStats) { evalStats.evals++; evalStats.bytes += code.length; evalStats.ids.set(module.id, (evalStats.ids.get(module.id) ?? 0) + 1) }
@@ -177,7 +178,7 @@ export function createModuleLoader(
       const dynamicImport = context[ssrDynamicImportKey]
       const importer = module.file || module.id
 
-      contexts.set(normalize(importer), dynamicImport)
+      dynamicImportsByModule.set(normalizeModuleId(importer), dynamicImport)
       // Vite's default evaluator seals the namespace, which prevents spying on live exports.
       // A module that declares its own `require` keeps it; the wrapper's parameter would clash with it.
       // The literal check is a cheap precondition: the regex can only match when the source contains `require`.
@@ -188,18 +189,18 @@ export function createModuleLoader(
 
       await execute(
         (id: string, metadata: Parameters<typeof staticImport>[1]) =>
-          pending.length || flushing || registry.size
-            ? substitute(id, importer, () => staticImport(id, metadata))
+          pendingMockOperations.length || mockFlushInProgress || mockRegistry.size
+            ? importWithMocks(id, importer, () => staticImport(id, metadata))
             : staticImport(id, metadata),
         (id: string, options: Parameters<typeof dynamicImport>[1]) =>
-          pending.length || flushing || registry.size
-            ? substitute(id, importer, () => dynamicImport(id, options))
+          pendingMockOperations.length || mockFlushInProgress || mockRegistry.size
+            ? importWithMocks(id, importer, () => dynamicImport(id, options))
             : dynamicImport(id, options),
         context[ssrModuleExportsKey],
         context[ssrExportAllKey],
         context[ssrExportNameKey],
         context[ssrImportMetaKey],
-        ...(withRequire ? [requireFor(normalize(importer.startsWith('\0') ? import.meta.url : importer))] : []),
+        ...(withRequire ? [getRequireForFile(normalizeModuleId(importer.startsWith('\0') ? import.meta.url : importer))] : []),
       )
     },
   }
@@ -230,26 +231,26 @@ export function createModuleLoader(
   attachModuleMocks({
     register(id, importer, entry) {
       mockedInFile = true
-      commonjs.register(id, normalize(importer), entry)
-      pending.push(async () => {
-        const key = await mockKey(id, importer)
+      commonjs.register(id, normalizeModuleId(importer), entry)
+      pendingMockOperations.push(async () => {
+        const key = await resolveMockKey(id, importer)
 
-        if (entry) registerEsm(id, key, entry)
-        else registry.delete(key)
+        if (entry) registerEsmMock(id, key, entry)
+        else mockRegistry.delete(key)
       })
     },
-    actual: original,
+    actual: importOriginalModule,
     requireActual(id, importer) {
-      return commonjs.actual(id, normalize(importer))
+      return commonjs.actual(id, normalizeModuleId(importer))
     },
     async mocked<T>(id: string, importer: string): Promise<T> {
-      await flush()
-      const key = await mockKey(id, importer)
-      const entry = registry.get(key) ?? {}
+      await flushMockOperations()
+      const key = await resolveMockKey(id, importer)
+      const entry = mockRegistry.get(key) ?? {}
 
-      registerEsm(id, key, entry)
+      registerEsmMock(id, key, entry)
 
-      return evaluate(entry, () => original<Module>(id, importer)) as Promise<T>
+      return evaluateMock(entry, () => importOriginalModule<Module>(id, importer)) as Promise<T>
     },
     reset() {
       // Reset evaluation state without discarding Vite's transforms and source maps.
@@ -262,7 +263,7 @@ export function createModuleLoader(
     /** Marks the start of a test file so its mocks can be told apart from earlier files. */
     begin() {
       mockedInFile = false
-      baseline = new Set(runner.evaluatedModules.idToModuleMap.keys())
+      baselineModuleIds = new Set(runner.evaluatedModules.idToModuleMap.keys())
     },
     /**
      * Ends a test file in a reused worker. Mock registrations do not outlive the file, and modules
@@ -273,10 +274,10 @@ export function createModuleLoader(
       if (!mockedInFile) return
 
       for (const [id, module] of runner.evaluatedModules.idToModuleMap) {
-        if (!baseline.has(id)) runner.evaluatedModules.invalidateModule(module)
+        if (!baselineModuleIds.has(id)) runner.evaluatedModules.invalidateModule(module)
       }
-      registry.clear()
-      pending.length = 0
+      mockRegistry.clear()
+      pendingMockOperations.length = 0
       commonjs.reset()
       mockedInFile = false
     },
@@ -299,7 +300,7 @@ export function createModuleLoader(
       await runner.import(path)
     },
     async close() {
-      if (evalStats) console.error(`[ctr-eval-stats] evals=${evalStats.evals} uniqueIds=${evalStats.ids.size} bytes=${evalStats.bytes} top=${JSON.stringify([...evalStats.ids].sort((a, b) => b[1] - a[1]).slice(0, 6))}`)
+      if (evalStats) writeSync(2, `[ctr-eval-stats] evals=${evalStats.evals} uniqueIds=${evalStats.ids.size} bytes=${evalStats.bytes} top=${JSON.stringify([...evalStats.ids].sort((a, b) => b[1] - a[1]).slice(0, 6))}\n`)
       commonjs.close()
       await runner.close()
     },

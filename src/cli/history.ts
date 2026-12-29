@@ -1,0 +1,49 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+
+/** Assigns files to slots by longest-processing-time on the last run's durations; each slot keeps sorted order. */
+export function planScheduleFromHistory(
+  historyFile: string,
+  files: string[],
+  width: number,
+): { slots: number[][] } | undefined {
+  let history: Record<string, number> = {}
+
+  try {
+    history = JSON.parse(readFileSync(historyFile, 'utf8'))
+  } catch {}
+  const knownDurations = files.map(file => history[file]).filter((ms): ms is number => typeof ms === 'number')
+  if (!knownDurations.length) return undefined
+  const averageDuration = knownDurations.reduce((a, b) => a + b, 0) / knownDurations.length
+  const cost = files.map(file => history[file] ?? averageDuration)
+  const order = files.map((_, i) => i).sort((a, b) => cost[b] - cost[a] || a - b)
+  const slotLoads = Array.from({ length: width }, () => 0)
+  const slots: number[][] = Array.from({ length: width }, () => [])
+
+  for (const index of order) {
+    let target = 0
+
+    for (let k = 1; k < width; k++) if (slotLoads[k] < slotLoads[target]) target = k
+    slotLoads[target] += cost[index]
+    slots[target].push(index)
+  }
+  for (const slot of slots) slot.sort((a, b) => a - b)
+
+  return { slots }
+}
+
+/** Merges this run's per-file durations, keyed by absolute path, into the history file. */
+export function saveDurationHistory(historyFile: string, files: string[], durations: (number | undefined)[]): void {
+  let history: Record<string, number> = {}
+
+  try {
+    history = JSON.parse(readFileSync(historyFile, 'utf8'))
+  } catch {}
+  files.forEach((file, i) => {
+    const ms = durations[i]
+
+    if (ms !== undefined) history[file] = ms
+  })
+  mkdirSync(dirname(historyFile), { recursive: true })
+  writeFileSync(historyFile, JSON.stringify(history))
+}

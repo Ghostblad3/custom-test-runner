@@ -1,11 +1,10 @@
 import type { WorkerOptions } from './protocol.js'
-import type { TestResult } from './runner.js'
+import { type TestResult,errorText,runCollected,withCollection,within } from '../runner.js'
 import { registerHooks } from 'node:module'
 import { setupEnvironment } from './environment.js'
-import * as api from './index.js'
-import { createModuleLoader } from './modules.js'
-import { errorText, runCollected, withCollection, within } from './runner.js'
-import { configureSnapshots, saveSnapshots } from './snapshots.js'
+import * as api from '../index.js'
+import { createModuleLoader } from '../modules/loader.js'
+import { configureSnapshots, saveSnapshots } from '../snapshots.js'
 
 const realImmediate = globalThis.setImmediate
 
@@ -77,7 +76,7 @@ export async function createRuntime(
           // Dependencies externalized by Vite are loaded directly by Node.
           if (specifier === 'vitest') {
             return {
-              url: new URL('./index.js', import.meta.url).href,
+              url: new URL('../index.js', import.meta.url).href,
               format: 'module',
               shortCircuit: true,
             }
@@ -88,23 +87,23 @@ export async function createRuntime(
       })
     }
     if (options.globals) {
-      for (const name of [
-        'test',
-        'it',
-        'describe',
-        'suite',
-        'beforeAll',
-        'beforeEach',
-        'afterAll',
-        'afterEach',
-        'onTestFinished',
-        'expect',
-        'assert',
-        'vi',
-        'vitest',
-      ] as const) {
+      for (const [name, value] of Object.entries({
+        test: api.test,
+        it: api.it,
+        describe: api.describe,
+        suite: api.suite,
+        beforeAll: api.beforeAll,
+        beforeEach: api.beforeEach,
+        afterAll: api.afterAll,
+        afterEach: api.afterEach,
+        onTestFinished: api.onTestFinished,
+        expect: api.expect,
+        assert: api.assert,
+        vi: api.vi,
+        vitest: api.vitest,
+      })) {
         Object.defineProperty(globalThis, name, {
-          value: api[name],
+          value,
           writable: true,
           configurable: true,
         })

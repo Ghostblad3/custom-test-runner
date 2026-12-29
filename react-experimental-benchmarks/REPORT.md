@@ -49,7 +49,7 @@ The runner loads the app's `vite.config.ts` automatically (`configNames` in `src
 | `fsModuleCache`, `experimental` | set | not read by `main.ts` |
 | `maxWorkers` | not set | default `min(availableParallelism, 8)` |
 | `testTimeout` / `hookTimeout` | not set | defaults 5000 ms / 10000 ms |
-| `historySchedule`, `stealWork`, `vm` | not set | `historySchedule` on by default with `isolate: false`; `stealWork` and `vm` off |
+| `historySchedule`, `vm` | not set | `historySchedule` on by default with `isolate: false`; `vm` off |
 | CLI flags | `--vitest-alias`, optionally `--isolate` / `--no-isolate` | `--vitest-alias` makes `vitest` imports resolve to the runner |
 
 The NODE_OPTIONS compile-cache preload is the same in both paths.

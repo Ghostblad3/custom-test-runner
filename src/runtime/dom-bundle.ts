@@ -7,13 +7,13 @@ import { dirname, join, resolve } from 'node:path'
 
 export type BundledEnvironment = 'jsdom' | 'happy-dom'
 
-function entryOf(root: string, environment: BundledEnvironment): string | undefined {
+function resolveEnvironmentEntry(root: string, environment: BundledEnvironment): string | undefined {
   try { return createRequire(resolve(root, 'package.json')).resolve(environment) }
   catch { return undefined }
 }
 
 /** Cache location, keyed by the DOM library installation and its entry file's modification time. */
-function bundlePath(entry: string, environment: BundledEnvironment): string {
+function getBundleCachePath(entry: string, environment: BundledEnvironment): string {
   const key = createHash('sha1').update(entry).update(String(statSync(entry).mtimeMs)).digest('hex').slice(0, 16)
 
   return join(tmpdir(), 'custom-test-runner', `${environment}-${key}.cjs`)
@@ -22,8 +22,8 @@ function bundlePath(entry: string, environment: BundledEnvironment): string {
 /** Returns the path of an already built bundle of the DOM library, if any. */
 export function findDomBundle(root: string, environment: BundledEnvironment = 'jsdom'): string | undefined {
   try {
-    const entry = entryOf(root, environment)
-    const file = entry && bundlePath(entry, environment)
+    const entry = resolveEnvironmentEntry(root, environment)
+    const file = entry && getBundleCachePath(entry, environment)
 
     return file && existsSync(file) ? file : undefined
   }
@@ -36,11 +36,11 @@ export function findDomBundle(root: string, environment: BundledEnvironment = 'j
  */
 export async function buildDomBundle(root: string, environment: BundledEnvironment = 'jsdom'): Promise<void> {
   try {
-    const entry = entryOf(root, environment)
+    const entry = resolveEnvironmentEntry(root, environment)
 
     if (!entry) return
 
-    const file = bundlePath(entry, environment)
+    const file = getBundleCachePath(entry, environment)
 
     if (existsSync(file)) return
 

@@ -22,7 +22,7 @@ function median(values) {
 function measure(name, iterations, fn) {
   for (let i = 0; i < 1000; i++) fn()
 
-  const samples = new Array(11)
+  const samples = Array.from({ length: 11 })
   for (let sample = 0; sample < 11; sample++) {
     const start = performance.now()
     for (let i = 0; i < iterations; i++) fn()

@@ -3,7 +3,6 @@
  * Runs the vitestexperiment experiment's optimized Vitest suite (t:v:o, vitest.optimized.config.ts)
  * through custom-test-runner, so its timing can be compared with the plain Vitest run.
  *   --workers            isolate: false, shared worker pool
- *   --steal              isolate: false, stealWork: true (idle workers take queued files)
  *   --vm                 isolate: false, vm: true, vmNative: true
  *   --both               workers first, then vm (sequential)
  *   --resourcesCapture   also record wall time, peak RSS and CPU time (GNU time)
@@ -25,14 +24,12 @@ const SUMMARY = /^(\d+) passed, (\d+) failed, (\d+) skipped, (\d+) todo$/gm
 
 const MODES = {
   workers: { title: 'workers (isolate: false, historySchedule: true)', test: { isolate: false, vm: false, historySchedule: true } },
-  steal: { title: 'workers + steal-work (isolate: false, stealWork: true, historySchedule: true)', test: { isolate: false, vm: false, stealWork: true, historySchedule: true } },
   vm: { title: 'vm (isolate: false, vm: true, vmNative: true, historySchedule: true)', test: { isolate: false, vm: true, vmNative: true, historySchedule: true } },
 }
 
-const USAGE = `Usage: pnpm bench:vitestexperiment (--workers | --steal | --vm | --both) [--resourcesCapture] [--noHistory] [file-filter...]
+const USAGE = `Usage: pnpm bench:vitestexperiment (--workers | --vm | --both) [--resourcesCapture] [--noHistory] [file-filter...]
 
   --workers            run the optimized Vitest suite with isolate: false on the worker pool
-  --steal              run it with isolate: false and stealWork: true (idle workers take queued files)
   --vm                 run it with isolate: false and the VM (vm: true, vmNative: true)
   --both               run --workers first, then --vm after it finishes
   --resourcesCapture   also report peak RSS and CPU time (needs GNU time at ${GNU_TIME})
@@ -48,7 +45,6 @@ function parseArgs(argv) {
     if (arg === '--') continue
     else if (arg === '--workers') selected.add('workers')
     else if (arg === '--vm') selected.add('vm')
-    else if (arg === '--steal') selected.add('steal')
     else if (arg === '--both') {
       selected.add('workers')
       selected.add('vm')
@@ -59,7 +55,7 @@ function parseArgs(argv) {
     else opts.filters.push(arg)
   }
 
-  // Keep the order workers → steal → vm regardless of flag order.
+  // Keep the order workers → vm regardless of flag order.
   opts.modes = Object.keys(MODES).filter((name) => selected.has(name))
   return opts
 }

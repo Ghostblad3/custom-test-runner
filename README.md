@@ -35,7 +35,7 @@ By default (`test.isolate: true`), every test file runs in a fresh worker, even 
 
 Each VM worker reuses compiled scripts for identical Vite transforms, not evaluated exports. The cache holds up to 512 modules and 8,388,608 UTF-16 code units of source, evicting the least recently used scripts first. This limits retained source, not total V8 memory.
 
-VM contexts are not a sandbox: Node built-ins, process internals, and the jsdom library itself are shared. If `ssr.external` lists a `file://` URL or `.node` entry, the runner falls back to the worker's own globals (plain `isolate: false`). To keep the VM context for compatible native dependencies such as Vite/Rolldown, opt in with `test: { isolate: false, vm: true, vmNative: true }`. Node loads native addons and synchronous `require()` of explicitly marked ESM in the worker realm. This is not a general fix for cross-realm APIs; drop `vm` if a dependency still fails. Compare results and memory on your suite before adopting it.
+Shared VM mode loads Node built-ins, process internals, and jsdom in the worker realm. If `ssr.external` lists a `file://` URL or `.node` entry, shared VM mode uses the worker's own globals. To keep the shared VM context for compatible native dependencies such as Vite and Rolldown, opt in with `test: { isolate: false, vm: true, vmNative: true }`. Node loads native addons and synchronous `require()` of explicitly marked ESM in the worker realm.
 
 Workers are created on demand within the `--maxWorkers` limit, without per-worker spares. Benchmark worker counts on your own suite: more workers can increase startup contention and memory use rather than improve runtime. Keep isolation enabled unless your suite supports shared state.
 
@@ -43,7 +43,13 @@ Install `jsdom` or `happy-dom` separately when using that environment. Node is t
 
 The jsdom and happy-dom environments use a single-file CommonJS bundle cached in the OS temp directory. The parent resolves each available bundle once per run and passes its path to workers. The first run normally builds the bundle in the background and falls back to a normal import until it's ready.
 
-In VM mode, happy-dom waits for the first bundle build. Each worker compiles the bundle once but evaluates it separately in each file's context so that DOM prototypes are not shared. If the bundle can't be built, happy-dom uses fresh workers instead.
+Shared VM mode waits for the happy-dom bundle and evaluates it once per worker.
+
+`CTR_WORKER_STATS=1` adds module counts and request wait time to stderr. [Past optimization experiments](./ABANDONED_OPTIMIZATIONS.MD)
+
+## Development checks
+
+Run `pnpm lint` to check for lint issues or `pnpm lint:fix` to apply supported fixes. Run `pnpm format:check` to check formatting or `pnpm format` to write formatting changes. The generated React benchmark projects are excluded from both tools.
 
 ## Migrate a suite
 
@@ -106,7 +112,7 @@ This is not a drop-in replacement for the full Vitest runner. It does not provid
 - `pnpm test` builds and exercises the CLI with temporary TypeScript and React projects.
 - `pnpm typecheck` checks the runner and its public declarations.
 - `BASELINE_VITEST=/path/to/separate/vitest/vitest.mjs pnpm benchmark` compares median process runtime on one TypeScript file, 100 Node test files, and 20 React test files under each DOM. It alternates runs, uses the same worker limit and DOM dependencies, and fails if any median exceeds the baseline.
-- After building, `node benchmarks/scaling.mjs --files 1,32 --workers 1,2,4,8 --samples 3` compares fresh workers, VM isolation and shared workers. Add `--environment jsdom` or `--environment happy-dom` for a DOM workload and `--output /tmp/scaling.json` to retain individual samples. Requires Linux GNU `time`; validates exact test counts and reports wall time, CPU, and peak process RSS. These intentionally tiny tests expose runner overhead, not application-suite throughput. See the [scaling investigation](./performance.md#worker-scaling-investigation-2026-12-20).
+- After building, `node benchmarks/scaling.mjs --files 1,32 --workers 1,2,4,8 --samples 3` compares fresh workers, VM isolation and shared workers. Add `--environment jsdom` or `--environment happy-dom` for a DOM workload and `--output /tmp/scaling.json` to retain individual samples. Requires Linux GNU `time`; validates exact test counts and reports wall time, CPU, and peak process RSS. These intentionally tiny tests expose runner overhead, not application-suite throughput. See the [past worker scaling investigation](./ABANDONED_OPTIMIZATIONS.MD#speculative-spare-workers-and-increased-concurrency).
 
 The CLI enables Node's compile cache to avoid recompiling dependencies in every isolated worker. Workers flush the cache once when they finish, not between files when reusing a worker. Set `NODE_DISABLE_COMPILE_CACHE=1` to disable it.
 
@@ -119,7 +125,7 @@ pnpm benchmark:upstream
 pnpm benchmark:upstream --suite vite --suite vueuse-unit --samples 3 --workers 4 --output vite-vueuse.md
 ```
 
-The script requires Linux with GNU `time` at `/usr/bin/time`. It runs each checkout's installed Vitest once per sample with that checkout's config, then runs this runner in the selected modes, with no overlapping suite invocations. By default it runs three samples per runner and writes [BENCHMARKS.md](./BENCHMARKS.md). `--pool workers` runs this runner with its default isolated workers (`test.isolate: true`). `--pool vm` runs this runner with `test.isolate: 'vm'` and `vmNative: true`, applied through a generated config wrapper, since the CLI has no isolate flag. The default `--pool all` runs both custom modes. The report has one table per suite with the DOM library (jsdom with its installed version, or none for Node), wall time, peak per-process RSS, checkout revisions, and test counts for Vitest and each selected mode. It omits V8 heap sampling because the sampler changes the result of an upstream test. Mismatched counts or failures are reported without a speedup and cause a nonzero exit after the report is written. Use `--help` to list workload names.
+The script requires Linux with GNU `time` at `/usr/bin/time`. It runs each checkout's installed Vitest once per sample with that checkout's config, then runs this runner with its default isolated workers (`test.isolate: true`), with no overlapping suite invocations. By default it runs three samples per runner and writes [BENCHMARKS.md](./BENCHMARKS.md). The report has one table per suite with the DOM library (jsdom with its installed version, or none for Node), wall time, peak per-process RSS, checkout revisions, and test counts for Vitest and this runner. It omits V8 heap sampling because the sampler changes the result of an upstream test. Mismatched counts or failures are reported without a speedup and cause a nonzero exit after the report is written. Use `--help` to list workload names.
 
 Keep the `tanstack-query` and `vue-core` checkouts alongside this project. The benchmark configs reuse upstream transforms and setup without editing the test files. From this project's root, run:
 

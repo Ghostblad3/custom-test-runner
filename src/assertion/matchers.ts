@@ -1,7 +1,7 @@
 import { Assertion, util } from 'chai'
 import { assertionApi, invokeMatcher } from './runtime.js'
 import type { coreMatchers } from './core.js'
-import { mockExhausted } from '../conditions.js'
+import { mockExhausted } from '../vi/conditions.js'
 import { snapshotMatchers } from '../snapshots.js'
 import { resolvedResults } from '../vi.js'
 
