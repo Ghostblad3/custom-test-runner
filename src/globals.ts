@@ -15,4 +15,3 @@ declare global {
   const vi: typeof api.vi
   const vitest: typeof api.vitest
 }
-

@@ -1,5 +1,11 @@
 import type { FetchResult } from 'vite/module-runner'
-import type { ParentMessage, WorkerCommand, WorkerCompletion, WorkerOptions, WorkerPrewarm } from './runtime/protocol.js'
+import type {
+  ParentMessage,
+  WorkerCommand,
+  WorkerCompletion,
+  WorkerOptions,
+  WorkerPrewarm,
+} from './runtime/protocol.js'
 import type { createRuntime } from './runtime/file-runtime.js'
 import { writeSync } from 'node:fs'
 import { flushCompileCache } from 'node:module'
@@ -12,7 +18,9 @@ if (!parentPort) throw new Error('Test worker requires a parent port')
 
 const port = parentPort
 let initialize: (value: WorkerOptions) => void
-const initialized = new Promise<WorkerOptions>((resolve) => { initialize = resolve })
+const initialized = new Promise<WorkerOptions>((resolve) => {
+  initialize = resolve
+})
 const prewarm: WorkerPrewarm | undefined = workerData
 
 if (prewarm) preloadEnvironment(prewarm.root, prewarm.environment)
@@ -26,7 +34,9 @@ const replies = new Map<
 let receiveCommand: (command: WorkerCommand) => void
 
 function nextCommand() {
-  return new Promise<WorkerCommand>((resolve) => { receiveCommand = resolve })
+  return new Promise<WorkerCommand>((resolve) => {
+    receiveCommand = resolve
+  })
 }
 
 port.on('message', (message: ParentMessage) => {
@@ -103,11 +113,14 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
   if (message.kind !== 'fetch') return send(message)
 
   const absolute = message.id.startsWith('/') || message.id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(message.id)
-  const key = `${absolute ? '' : message.importer ?? ''}\0${message.id}\0${message.options ? JSON.stringify(message.options) : 'null'}`
+  const key = `${absolute ? '' : (message.importer ?? '')}\0${message.id}\0${message.options ? JSON.stringify(message.options) : 'null'}`
   let result = fetched.get(key)
 
   if (!result) {
-    const ahead = absolute && !(message.options as { cached?: boolean } | undefined)?.cached ? prefetched.get(message.id) : undefined
+    const ahead =
+      absolute && !(message.options as { cached?: boolean } | undefined)?.cached
+        ? prefetched.get(message.id)
+        : undefined
 
     if (ahead !== undefined) {
       prefetched.delete(message.id)
@@ -142,7 +155,11 @@ async function serve(): Promise<WorkerCompletion> {
         if (waitStats) waitStats.runMs += performance.now() - started
         completion = { kind: 'result', results, reusable: !options.isolate }
       } catch (error) {
-        return { kind: 'result', results: [{ name: 'file', status: 'failed', errors: [errorText(error)] }], reusable: false }
+        return {
+          kind: 'result',
+          results: [{ name: 'file', status: 'failed', errors: [errorText(error)] }],
+          reusable: false,
+        }
       }
 
       if (!completion.reusable) return completion
@@ -158,7 +175,11 @@ async function serve(): Promise<WorkerCompletion> {
 try {
   const completion = await serve()
 
-  if (waitStats) writeSync(2, `[ctr-worker-wait] ${JSON.stringify({ ...waitStats, prefetchUnused: prefetched.size, lifeMs: performance.now() - born })}\n`)
+  if (waitStats)
+    writeSync(
+      2,
+      `[ctr-worker-wait] ${JSON.stringify({ ...waitStats, prefetchUnused: prefetched.size, lifeMs: performance.now() - born })}\n`,
+    )
   flushCompileCache()
   port.postMessage(completion)
 } catch (error) {

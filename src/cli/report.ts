@@ -10,7 +10,7 @@ export function reportResults(root: string, files: string[], results: TestResult
   let runIsErr = false
   const emit = (text: string, isErr: boolean) => {
     if (isErr !== runIsErr && run) {
-      (runIsErr ? process.stderr : process.stdout).write(run)
+      ;(runIsErr ? process.stderr : process.stdout).write(run)
       run = ''
     }
     runIsErr = isErr
@@ -37,4 +37,3 @@ export function reportResults(root: string, files: string[], results: TestResult
 
   if (counts.failed) process.exitCode = 1
 }
-

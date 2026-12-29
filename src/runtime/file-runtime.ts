@@ -1,5 +1,5 @@
 import type { WorkerOptions } from './protocol.js'
-import { type TestResult,errorText,runCollected,withCollection,within } from '../runner.js'
+import { type TestResult, errorText, runCollected, withCollection, within } from '../runner.js'
 import { registerHooks } from 'node:module'
 import { setupEnvironment } from './environment.js'
 import * as api from '../index.js'
@@ -8,7 +8,11 @@ import { configureSnapshots, saveSnapshots } from '../snapshots.js'
 
 const realImmediate = globalThis.setImmediate
 
-async function runFile(file: string, runner: ReturnType<typeof createModuleLoader>, options: WorkerOptions): Promise<TestResult[]> {
+async function runFile(
+  file: string,
+  runner: ReturnType<typeof createModuleLoader>,
+  options: WorkerOptions,
+): Promise<TestResult[]> {
   const unhandled: unknown[] = []
   const capture = (event: 'unhandledRejection' | 'uncaughtException') => (error: unknown) => {
     if (process.listenerCount(event) === 1) unhandled.push(error)
@@ -29,11 +33,7 @@ async function runFile(file: string, runner: ReturnType<typeof createModuleLoade
         await within(() => runner.importEntry(path, !options.isolate), options.hookTimeout, `Setup file ${path}`)
       }
 
-      await within(
-        () => runner.importEntry(file, !options.isolate),
-        options.hookTimeout,
-        `Collection of ${file}`,
-      )
+      await within(() => runner.importEntry(file, !options.isolate), options.hookTimeout, `Collection of ${file}`)
 
       return runCollected(options)
     })
@@ -129,4 +129,3 @@ export async function createRuntime(
     }
   }
 }
-

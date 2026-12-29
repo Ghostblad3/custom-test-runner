@@ -12,10 +12,33 @@ interface DOMWindow {
 }
 
 const windowPreferredGlobals = new Set([
-  'AbortController', 'AbortSignal', 'CustomEvent', 'DOMException', 'Event', 'EventTarget',
-  'FormData', 'File', 'Blob', 'Headers', 'MessageEvent', 'ErrorEvent', 'navigator', 'localStorage', 'sessionStorage',
+  'AbortController',
+  'AbortSignal',
+  'CustomEvent',
+  'DOMException',
+  'Event',
+  'EventTarget',
+  'FormData',
+  'File',
+  'Blob',
+  'Headers',
+  'MessageEvent',
+  'ErrorEvent',
+  'navigator',
+  'localStorage',
+  'sessionStorage',
 ])
-const excludedWindowGlobals = new Set(['global', 'globalThis', 'window', 'self', 'top', 'parent', 'undefined', 'NaN', 'Infinity'])
+const excludedWindowGlobals = new Set([
+  'global',
+  'globalThis',
+  'window',
+  'self',
+  'top',
+  'parent',
+  'undefined',
+  'NaN',
+  'Infinity',
+])
 const nativeFetchGlobals = new Set(['Headers', 'AbortController', 'AbortSignal'])
 
 function bridgeEventSignals(window: DOMWindow) {
@@ -47,7 +70,9 @@ function bridgeEventSignals(window: DOMWindow) {
     return original.call(this, type, listener, options)
   }
 
-  return () => { prototype.addEventListener = original }
+  return () => {
+    prototype.addEventListener = original
+  }
 }
 
 function resolveEnvironment(root: string, environment: string): string {
@@ -79,8 +104,7 @@ async function importEnvironment(root: string, environment: Environment, bundle?
       const dom = createRequire(import.meta.url)(bundle)
 
       return dom.JSDOM || dom.Window ? dom : dom.default
-    }
-    catch {}
+    } catch {}
   }
 
   return import(resolveEnvironment(root, environment))
@@ -106,20 +130,22 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
 
   try {
     dom = await importEnvironment(root, environment, options.domBundle)
-  }
-  catch (error) {
-    throw new Error(`Install ${environment} in the test project to use the ${environment} environment`, { cause: error })
+  } catch (error) {
+    throw new Error(`Install ${environment} in the test project to use the ${environment} environment`, {
+      cause: error,
+    })
   }
 
   const config = { url: 'http://localhost:3000/', ...environmentOptions?.[environment] }
-  const window: DOMWindow = environment === 'jsdom'
-    ? new dom.JSDOM('', {
-        pretendToBeVisual: true,
-        // Otherwise window.Object and other intrinsics refer to the persistent host realm.
-        ...(options.vm ? { runScripts: 'outside-only' } : {}),
-        ...config,
-      }).window
-    : new dom.Window(config)
+  const window: DOMWindow =
+    environment === 'jsdom'
+      ? new dom.JSDOM('', {
+          pretendToBeVisual: true,
+          // Otherwise window.Object and other intrinsics refer to the persistent host realm.
+          ...(options.vm ? { runScripts: 'outside-only' } : {}),
+          ...config,
+        }).window
+      : new dom.Window(config)
   const nativeFetch = options.vitestAlias
   const restoreEvents = nativeFetch ? bridgeEventSignals(window) : undefined
   const hostNow = Date.now
@@ -160,11 +186,12 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
 
           return typeof value === 'function' && /^[a-z]/.test(key) ? value.bind(window) : value
         },
-        set: value => { Reflect.set(window, key, value) },
+        set: (value) => {
+          Reflect.set(window, key, value)
+        },
       })
     }
-  }
-  catch (error) {
+  } catch (error) {
     teardown()
 
     throw error
@@ -173,8 +200,9 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
   return teardown
 
   function teardown() {
-    try { window.close() }
-    finally {
+    try {
+      window.close()
+    } finally {
       if (bridgeClock) Date.now = hostNow
 
       restoreEvents?.()

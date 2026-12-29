@@ -35,19 +35,38 @@ let sequence = 0
 
 async function measure(scenario, sample, cacheDir) {
   const prefix = join(workspace, `run-${sequence++}`)
-  const { stdout, stderr } = await exec('/usr/bin/time', [
-    '-f', '%e %U %S %M', '-o', `${prefix}.time`,
-    process.execPath, cli, 'run', '--root', join(workspace, `files-${scenario.files}`),
-    '--environment', environment, '--maxWorkers', String(scenario.workers),
-  ], {
-    env: {
-      ...process.env, CI: 'true', NO_COLOR: '1', LC_ALL: 'C', NODE_OPTIONS: '',
-      NODE_DISABLE_COMPILE_CACHE: '', NODE_COMPILE_CACHE: cacheDir,
-      SCALING_ISOLATE: String(scenario.isolate),
+  const { stdout, stderr } = await exec(
+    '/usr/bin/time',
+    [
+      '-f',
+      '%e %U %S %M',
+      '-o',
+      `${prefix}.time`,
+      process.execPath,
+      cli,
+      'run',
+      '--root',
+      join(workspace, `files-${scenario.files}`),
+      '--environment',
+      environment,
+      '--maxWorkers',
+      String(scenario.workers),
+    ],
+    {
+      env: {
+        ...process.env,
+        CI: 'true',
+        NO_COLOR: '1',
+        LC_ALL: 'C',
+        NODE_OPTIONS: '',
+        NODE_DISABLE_COMPILE_CACHE: '',
+        NODE_COMPILE_CACHE: cacheDir,
+        SCALING_ISOLATE: String(scenario.isolate),
+      },
+      timeout: 120_000,
+      maxBuffer: 8 * 1024 * 1024,
     },
-    timeout: 120_000,
-    maxBuffer: 8 * 1024 * 1024,
-  })
+  )
   const counts = /^(\d+) passed, (\d+) failed, (\d+) skipped, (\d+) todo$/m.exec(stdout)
   if (!counts || counts.slice(1).join('/') !== `${scenario.files}/0/0/0`) {
     throw new Error(`Unexpected results:\n${stdout}\n${stderr}`)
@@ -72,30 +91,42 @@ try {
       await symlink(join(root, 'node_modules', environment), join(project, 'node_modules', environment), 'junction')
     }
     await writeFile(join(project, 'package.json'), '{"type":"module","private":true}')
-    await writeFile(join(project, 'custom-test-runner.config.mjs'),
-      `export default { test: process.env.SCALING_ISOLATE === 'vm' ? { isolate: false, vm: true } : { isolate: process.env.SCALING_ISOLATE === 'true' } }\n`)
+    await writeFile(
+      join(project, 'custom-test-runner.config.mjs'),
+      `export default { test: process.env.SCALING_ISOLATE === 'vm' ? { isolate: false, vm: true } : { isolate: process.env.SCALING_ISOLATE === 'true' } }\n`,
+    )
     for (let index = 0; index < count; index++) {
-      await writeFile(join(project, `sample-${index}.test.ts`), `
+      await writeFile(
+        join(project, `sample-${index}.test.ts`),
+        `
 import { expect, test } from 'custom-test-runner'
 test('range ${index}', () => {
   const values: number[] = [1, 2, 3].map(n => n * 2)
   expect(values).toEqual([2, 4, 6])
-  ${environment === 'node' ? '' : `
+  ${
+    environment === 'node'
+      ? ''
+      : `
   const element = document.createElement('button')
   element.textContent = 'hello'
   document.body.appendChild(element)
   expect(document.body.textContent).toBe('hello')
   element.remove()
-  `}
+  `
+  }
 })
-`)
+`,
+      )
     }
   }
 
-  const scenarios = files.flatMap(count => workers.flatMap(workerCount =>
-    [true, 'vm', false].map(isolate => ({ files: count, workers: workerCount, isolate }))))
+  const scenarios = files.flatMap((count) =>
+    workers.flatMap((workerCount) =>
+      [true, 'vm', false].map((isolate) => ({ files: count, workers: workerCount, isolate })),
+    ),
+  )
   // Each scenario shares one compile cache, filled by an untimed run before its samples (this also warms the DOM bundle).
-  const cacheFor = scenario => join(workspace, `cache-${scenario.files}-${scenario.workers}-${scenario.isolate}`)
+  const cacheFor = (scenario) => join(workspace, `cache-${scenario.files}-${scenario.workers}-${scenario.isolate}`)
   for (const scenario of scenarios) await measure(scenario, -1, cacheFor(scenario))
   for (let sample = 0; sample < samples; sample++) {
     for (const scenario of sample % 2 ? scenarios.toReversed() : scenarios) {
@@ -104,20 +135,27 @@ test('range ${index}', () => {
       console.error(JSON.stringify(run))
     }
   }
-  const summary = scenarios.map(scenario => {
-    const selected = runs.filter(run => run.files === scenario.files
-      && run.workers === scenario.workers && run.isolate === scenario.isolate)
+  const summary = scenarios.map((scenario) => {
+    const selected = runs.filter(
+      (run) => run.files === scenario.files && run.workers === scenario.workers && run.isolate === scenario.isolate,
+    )
     return Object.assign({}, scenario, {
-      wall: median(selected.map(run => run.wall)),
-      min: Math.min(...selected.map(run => run.wall)),
-      max: Math.max(...selected.map(run => run.wall)),
-      cpu: median(selected.map(run => run.cpu)),
-      rssMiB: median(selected.map(run => run.rssMiB)),
+      wall: median(selected.map((run) => run.wall)),
+      min: Math.min(...selected.map((run) => run.wall)),
+      max: Math.max(...selected.map((run) => run.wall)),
+      cpu: median(selected.map((run) => run.cpu)),
+      rssMiB: median(selected.map((run) => run.rssMiB)),
     })
   })
   const report = {
-    date: new Date().toISOString(), node: process.version, cpus: availableParallelism(),
-    cli, environment, samples, summary, runs,
+    date: new Date().toISOString(),
+    node: process.version,
+    cpus: availableParallelism(),
+    cli,
+    environment,
+    samples,
+    summary,
+    runs,
   }
   if (values.output) await writeFile(resolve(values.output), `${JSON.stringify(report, null, 2)}\n`)
   console.table(summary)

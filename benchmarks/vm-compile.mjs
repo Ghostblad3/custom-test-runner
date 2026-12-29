@@ -11,9 +11,12 @@ if (!mode) {
   process.exit(0)
 }
 
-const sources = Array.from({ length: 128 }, (_, i) =>
-  Array.from({ length: 100 }, (_, j) => `const v${j} = ${i + j};`).join('\n') +
-  `\nexports.value = v99;\n//# sourceURL=module-${i}.js`)
+const sources = Array.from(
+  { length: 128 },
+  (_, i) =>
+    Array.from({ length: 100 }, (_, j) => `const v${j} = ${i + j};`).join('\n') +
+    `\nexports.value = v99;\n//# sourceURL=module-${i}.js`,
+)
 const cache = new Map()
 let cold = 0
 let warm = 0
@@ -34,7 +37,10 @@ for (let round = 0; round < 32; round++) {
     } else if (mode === 'cached-data') {
       const entry = cache.get(id)
       const cachedData = entry?.code === code ? entry.data : undefined
-      const script = new Script(`(async function(exports\n) {\n"use strict";\n${code}\n})`, { filename: id, cachedData })
+      const script = new Script(`(async function(exports\n) {\n"use strict";\n${code}\n})`, {
+        filename: id,
+        cachedData,
+      })
       if (cachedData) assert.equal(script.cachedDataRejected, false)
       else cache.set(id, { code, data: script.createCachedData() })
       execute = script.runInContext(context)

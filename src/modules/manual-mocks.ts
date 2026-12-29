@@ -5,8 +5,7 @@ const extensions = ['.ts', '.mts', '.cts', '.tsx', '.js', '.mjs', '.cjs', '.jsx'
 const extensionSet = new Set(extensions)
 
 function findInBase(base: string, extension: string, native: boolean) {
-  const preferred = extensionSet.has(extension) &&
-    (!native || (extension !== '.tsx' && extension !== '.jsx'))
+  const preferred = extensionSet.has(extension) && (!native || (extension !== '.tsx' && extension !== '.jsx'))
 
   if (preferred) {
     const path = `${base}${extension}`
@@ -17,8 +16,7 @@ function findInBase(base: string, extension: string, native: boolean) {
   for (let i = 0; i < extensions.length; i++) {
     const ext = extensions[i]
 
-    if ((native && (ext === '.tsx' || ext === '.jsx')) || (preferred && ext === extension))
-      continue
+    if ((native && (ext === '.tsx' || ext === '.jsx')) || (preferred && ext === extension)) continue
 
     const path = `${base}${ext}`
 
@@ -49,11 +47,7 @@ export function findManualMock(root: string, id: string, actual: string, native 
     if (manual) return manual
   }
   if (isAbsolute(actual)) {
-    return findInBase(
-      resolve(dirname(actual), '__mocks__', basename(actual, extname(actual))),
-      extension,
-      native,
-    )
+    return findInBase(resolve(dirname(actual), '__mocks__', basename(actual, extname(actual))), extension, native)
   }
 }
 

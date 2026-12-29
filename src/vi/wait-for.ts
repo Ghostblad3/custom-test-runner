@@ -62,9 +62,10 @@ export function waitForResult<T>(
         return
       }
 
-      const detail = message && advanceClock && last?.error instanceof Error
-        ? `${message}: ${last.error.message}`
-        : message ?? `Callback did not succeed within ${timeout} ms`
+      const detail =
+        message && advanceClock && last?.error instanceof Error
+          ? `${message}: ${last.error.message}`
+          : (message ?? `Callback did not succeed within ${timeout} ms`)
 
       reject(new Error(detail, { cause: last?.error }))
     }, timeout)

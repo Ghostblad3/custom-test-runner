@@ -30,7 +30,13 @@ function registerTest(mode: Mode) {
     const parent = collect()
 
     parent.children.push({
-      kind: 'test', name, mode, body: typeof body === 'function' ? body : undefined, timeout, retries, parent,
+      kind: 'test',
+      name,
+      mode,
+      body: typeof body === 'function' ? body : undefined,
+      timeout,
+      retries,
+      parent,
     })
   }
 

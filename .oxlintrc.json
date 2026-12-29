@@ -1,8 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": [
-    "react-experimental-benchmarks/**"
-  ],
+  "ignorePatterns": ["react-experimental-benchmarks/**"],
   "rules": {
     "eslint/no-unused-vars": "error",
     "eslint/eqeqeq": [
@@ -27,12 +25,7 @@
     "import/named": "error",
     "eslint/no-await-in-loop": "off"
   },
-  "plugins": [
-    "oxc",
-    "typescript",
-    "unicorn",
-    "import"
-  ],
+  "plugins": ["oxc", "typescript", "unicorn", "import"],
   "categories": {
     "perf": "warn"
   }

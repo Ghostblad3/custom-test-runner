@@ -9,18 +9,13 @@ export function each(register: (name: string, body: Callback, timeout?: number) 
     rows: TemplateStringsArray,
     ...values: unknown[]
   ): (name: string, body: (row: Record<string, unknown>) => unknown, timeout?: number) => void
-  function bind<T>(
-    rows: readonly T[],
-  ): (name: string, body: (...args: Row<T>) => unknown, timeout?: number) => void
+  function bind<T>(rows: readonly T[]): (name: string, body: (...args: Row<T>) => unknown, timeout?: number) => void
 
   function bind<T>(input: readonly T[] | TemplateStringsArray, ...interpolated: unknown[]) {
     let rows: readonly unknown[] = input
 
     if ('raw' in input) {
-      const source = input.reduce(
-        (table, part, index) => table + (index ? `\0${index - 1}\0` : '') + part,
-        '',
-      )
+      const source = input.reduce((table, part, index) => table + (index ? `\0${index - 1}\0` : '') + part, '')
       const [header, ...lines] = source
         .trim()
         .split('\n')
@@ -39,15 +34,13 @@ export function each(register: (name: string, body: Callback, timeout?: number) 
       rows = lines.map((line) => {
         const cells = line.split('|').map((cell) => cell.trim())
 
-        if (cells.length !== columns.length)
-          throw new TypeError('Mismatched column count in .each table')
+        if (cells.length !== columns.length) throw new TypeError('Mismatched column count in .each table')
 
         return Object.fromEntries(
           columns.map((column, index) => {
             const value = cells[index].match(/^\0(\d+)\0$/)
 
-            if (!value)
-              throw new TypeError(`Expected an interpolated value for .each column '${column}'`)
+            if (!value) throw new TypeError(`Expected an interpolated value for .each column '${column}'`)
 
             return [column, interpolated[Number(value[1])]]
           }),

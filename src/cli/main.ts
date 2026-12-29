@@ -38,7 +38,7 @@ export async function main(prewarmed?: PrewarmedWorker) {
         '  -u, --update                    Update snapshots\n' +
         '  --vitest-alias                  Resolve test imports of vitest to this runner\n' +
         '  --isolate / --no-isolate        Override test.isolate (default: from config, else true)\n' +
-        '  --history-schedule              With isolate: false, balance workers by the previous run\'s durations (default on)\n' +
+        "  --history-schedule              With isolate: false, balance workers by the previous run's durations (default on)\n" +
         '  --sequence.shuffle              Run files and the tests in each file in a random order\n' +
         '  --sequence.seed NUMBER          Seed for --sequence.shuffle (default: random, printed)\n' +
         '  --environment node|jsdom|happy-dom\n' +
@@ -72,7 +72,6 @@ export async function main(prewarmed?: PrewarmedWorker) {
   // Balancing by history only changes which worker gets which file, so it is on whenever workers are reused.
   const historySchedule = explicitHistory ?? !isolate
 
-
   const shuffle = values['sequence.shuffle'] ?? test.sequence?.shuffle ?? false
 
   if (typeof shuffle !== 'boolean') throw new TypeError('sequence.shuffle must be a boolean')
@@ -94,11 +93,7 @@ export async function main(prewarmed?: PrewarmedWorker) {
   if (mode === 'jsdom' || (mode === 'happy-dom' && !vm))
     void import('../runtime/dom-bundle.js').then((module) => module.buildDomBundle(root, mode))
 
-  const workers = positiveInt(
-    values.maxWorkers ?? test.maxWorkers,
-    'maxWorkers',
-    Math.min(availableParallelism(), 8),
-  )
+  const workers = positiveInt(values.maxWorkers ?? test.maxWorkers, 'maxWorkers', Math.min(availableParallelism(), 8))
   const testTimeout = positiveInt(test.testTimeout, 'testTimeout', 5000)
   const hookTimeout = positiveInt(test.hookTimeout, 'hookTimeout', 10000)
 
@@ -117,31 +112,36 @@ export async function main(prewarmed?: PrewarmedWorker) {
 
   // Vitest's test.env sets process variables before the config's import.meta.env is built, so VITE_* values apply.
   // for (const [name, value] of Object.entries(test.env ?? {})) process.env[name] = value
-  const env = test.env ?? {};
-  const keys = Object.keys(env);
+  const env = test.env ?? {}
+  const keys = Object.keys(env)
 
   for (let i = 0; i < keys.length; i++) {
-    const name = keys[i];
-    process.env[name] = env[name];
+    const name = keys[i]
+    process.env[name] = env[name]
   }
 
   const overrides = createViteOverrides(root, vitestAlias, test.server?.deps?.inline)
   const server = await createServer(mergeConfig(viteConfig, overrides))
-  const results = await runTestFiles(server, files, {
-    root,
-    workers,
-    mode,
-    test,
-    setup,
-    vitestAlias,
-    isolate,
-    historySchedule,
-    update: values.update ?? false,
-    name: values.testNamePattern,
-    shuffle: seed,
-    testTimeout,
-    hookTimeout,
-  }, prewarmed)
+  const results = await runTestFiles(
+    server,
+    files,
+    {
+      root,
+      workers,
+      mode,
+      test,
+      setup,
+      vitestAlias,
+      isolate,
+      historySchedule,
+      update: values.update ?? false,
+      name: values.testNamePattern,
+      shuffle: seed,
+      testTimeout,
+      hookTimeout,
+    },
+    prewarmed,
+  )
 
   reportResults(root, files, results)
 }

@@ -7,7 +7,9 @@ export interface Asymmetric {
 }
 
 function asymmetric(value: unknown): value is Asymmetric {
-  return !!value && typeof value === 'object' && 'asymmetricMatch' in value && typeof value.asymmetricMatch === 'function'
+  return (
+    !!value && typeof value === 'object' && 'asymmetricMatch' in value && typeof value.asymmetricMatch === 'function'
+  )
 }
 
 export type Tester = (this: { equals: typeof equals }, a: unknown, b: unknown, testers: Tester[]) => boolean | undefined
@@ -22,10 +24,17 @@ export function subset(actual: unknown, expected: unknown) {
 }
 
 function keys(object: object) {
-  return Reflect.ownKeys(object).filter(key => Object.prototype.propertyIsEnumerable.call(object, key))
+  return Reflect.ownKeys(object).filter((key) => Object.prototype.propertyIsEnumerable.call(object, key))
 }
 
-function compare(a: unknown, b: unknown, testers: Tester[], strict: boolean, partial: boolean, seen?: Map<object, object>): boolean {
+function compare(
+  a: unknown,
+  b: unknown,
+  testers: Tester[],
+  strict: boolean,
+  partial: boolean,
+  seen?: Map<object, object>,
+): boolean {
   if (asymmetric(b)) return b.asymmetricMatch(a)
   if (asymmetric(a)) return a.asymmetricMatch(b)
 
@@ -56,7 +65,7 @@ function compare(a: unknown, b: unknown, testers: Tester[], strict: boolean, par
       const remaining = [...b]
 
       for (const item of a) {
-        const index = remaining.findIndex(other => compare(item, other, testers, strict, partial, seen))
+        const index = remaining.findIndex((other) => compare(item, other, testers, strict, partial, seen))
 
         if (index < 0) return false
 

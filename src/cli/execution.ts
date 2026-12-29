@@ -42,7 +42,8 @@ export async function runTestFiles(
 
     // Explicit native entry points can pass realm-sensitive values to Node addons.
     const external = environment.config.resolve.external
-    const nativeEntry = Array.isArray(external) && external.some(id => id.startsWith('file://') || id.endsWith('.node'))
+    const nativeEntry =
+      Array.isArray(external) && external.some((id) => id.startsWith('file://') || id.endsWith('.node'))
     const rewriteHoists = createHoistTransform()
     const bundles = new Map<Environment, string>()
     let happyDomBuild: Promise<void> | undefined
@@ -93,7 +94,9 @@ export async function runTestFiles(
     const plan = planned?.slots
     // Saved timings change which files share a reused worker, so a run that uses them must say so and show the layout.
     if (plan) {
-      const lines = plan.map((slot, s) => `  worker ${s + 1}: ${slot.map(i => relative(options.root, files[i])).join(', ') || '(none)'}`)
+      const lines = plan.map(
+        (slot, s) => `  worker ${s + 1}: ${slot.map((i) => relative(options.root, files[i])).join(', ') || '(none)'}`,
+      )
 
       process.stdout.write(
         `Scheduling isolate: false files with saved timings from ${relative(options.root, historyFile)}\n${lines.join('\n')}\n`,
@@ -185,7 +188,9 @@ export async function runTestFiles(
     await Promise.all(pool)
 
     if (process.env.CTR_WORKER_STATS) {
-      const transformed = [...environment.moduleGraph.idToModuleMap.values()].filter(module => module.transformResult).length
+      const transformed = [...environment.moduleGraph.idToModuleMap.values()].filter(
+        (module) => module.transformResult,
+      ).length
       console.error(`[ctr-transform-stats] modules=${transformed}`)
     }
 

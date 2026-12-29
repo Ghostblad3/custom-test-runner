@@ -13,15 +13,15 @@ custom modes matched Vitest's passed/failed/skipped/todo counts on all seven
 suites. The VM benchmark enabled `vmNative`; Vite now runs in per-file VMs
 with that option, so native interop is no longer a prerequisite for this work.
 
-| Suite | Vitest (s) | Fresh workers (s) | VM (s) | Fresh workers RSS (MiB) | VM RSS (MiB) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| VueUse unit | 25.87 | 19.13 | 12.09 | 993.5 | 2147.4 |
-| React Query | 6.88 | 6.55 | 4.66 | 1143.1 | 1665.4 |
-| Zustand | 2.56 | 1.92 | 1.42 | 700.1 | 866.6 |
-| Zod | 16.82 | 11.31 | 10.29 | 1092.9 | 2412.7 |
-| Vue reactivity | 1.64 | 1.36 | 1.40 | 490.4 | 597.9 |
-| Vite | 1.61 | 2.17 | 2.29 | 625.3 | 658.2 |
-| VueUse server | 0.59 | 0.69 | 0.73 | 246.1 | 266.8 |
+| Suite          | Vitest (s) | Fresh workers (s) | VM (s) | Fresh workers RSS (MiB) | VM RSS (MiB) |
+| -------------- | ---------: | ----------------: | -----: | ----------------------: | -----------: |
+| VueUse unit    |      25.87 |             19.13 |  12.09 |                   993.5 |       2147.4 |
+| React Query    |       6.88 |              6.55 |   4.66 |                  1143.1 |       1665.4 |
+| Zustand        |       2.56 |              1.92 |   1.42 |                   700.1 |        866.6 |
+| Zod            |      16.82 |             11.31 |  10.29 |                  1092.9 |       2412.7 |
+| Vue reactivity |       1.64 |              1.36 |   1.40 |                   490.4 |        597.9 |
+| Vite           |       1.61 |              2.17 |   2.29 |                   625.3 |        658.2 |
+| VueUse server  |       0.59 |              0.69 |   0.73 |                   246.1 |        266.8 |
 
 Values are medians. RSS measures the largest process, not the sum across
 child processes. VM mode saved 7.04 seconds on VueUse unit versus fresh
@@ -46,11 +46,11 @@ trigger compilation. Native ESM retains its existing cache rejection fallback.
 After building, run `node benchmarks/vm-compile.mjs`. Medians of three runs
 on Node 26.15.0, 128 synthetic modules in 32 fresh contexts per process:
 
-| Strategy | First context compile (ms) | Warm compile per context (ms) | Evaluation per context (ms) | Peak RSS (MiB) |
-| --- | ---: | ---: | ---: | ---: |
-| AsyncFunction | 6.28 | 0.38 | 0.14 | 65.8 |
-| Serialized V8 data | 7.90 | 0.54 | 0.15 | 68.1 |
-| Reused Script | 6.99 | 0.22 | 0.13 | 67.6 |
+| Strategy           | First context compile (ms) | Warm compile per context (ms) | Evaluation per context (ms) | Peak RSS (MiB) |
+| ------------------ | -------------------------: | ----------------------------: | --------------------------: | -------------: |
+| AsyncFunction      |                       6.28 |                          0.38 |                        0.14 |           65.8 |
+| Serialized V8 data |                       7.90 |                          0.54 |                        0.15 |           68.1 |
+| Reused Script      |                       6.99 |                          0.22 |                        0.13 |           67.6 |
 
 Compilation includes lookup, cache population and wrapper creation, but not
 context creation or source transfer. V8 can also cache compilation internally.

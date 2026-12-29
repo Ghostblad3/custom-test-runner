@@ -17,14 +17,22 @@ import { fileURLToPath } from 'node:url'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const runnerCli = join(repoRoot, 'dist', 'cli.js')
-const experimentRoot = resolve(process.env.VITESTEXPERIMENT_DIR ?? join(repoRoot, '..', 'experiments', 'vitestexperiment'))
+const experimentRoot = resolve(
+  process.env.VITESTEXPERIMENT_DIR ?? join(repoRoot, '..', 'experiments', 'vitestexperiment'),
+)
 const baseConfigFile = join(experimentRoot, 'vitest.optimized.config.ts')
 const GNU_TIME = '/usr/bin/time'
 const SUMMARY = /^(\d+) passed, (\d+) failed, (\d+) skipped, (\d+) todo$/gm
 
 const MODES = {
-  workers: { title: 'workers (isolate: false, historySchedule: true)', test: { isolate: false, vm: false, historySchedule: true } },
-  vm: { title: 'vm (isolate: false, vm: true, vmNative: true, historySchedule: true)', test: { isolate: false, vm: true, vmNative: true, historySchedule: true } },
+  workers: {
+    title: 'workers (isolate: false, historySchedule: true)',
+    test: { isolate: false, vm: false, historySchedule: true },
+  },
+  vm: {
+    title: 'vm (isolate: false, vm: true, vmNative: true, historySchedule: true)',
+    test: { isolate: false, vm: true, vmNative: true, historySchedule: true },
+  },
 }
 
 const USAGE = `Usage: pnpm bench:vitestexperiment (--workers | --vm | --both) [--resourcesCapture] [--noHistory] [file-filter...]
@@ -90,7 +98,17 @@ function runMode(name, configFile, runDir, opts) {
   const useTime = opts.resourcesCapture && existsSync(GNU_TIME)
   // NODE_FLAGS="--max-semi-space-size=64 ..." passes node/V8 flags (process-wide, so they reach the worker threads too).
   const nodeFlags = (process.env.NODE_FLAGS ?? '').split(/\s+/).filter(Boolean)
-  const runnerArgs = [...nodeFlags, runnerCli, 'run', '--root', '.', '--config', configFile, '--vitest-alias', ...opts.filters]
+  const runnerArgs = [
+    ...nodeFlags,
+    runnerCli,
+    'run',
+    '--root',
+    '.',
+    '--config',
+    configFile,
+    '--vitest-alias',
+    ...opts.filters,
+  ]
   const [cmd, args] = useTime
     ? [GNU_TIME, ['-o', timeFile, '-f', '%e %U %S %M', process.execPath, ...runnerArgs]]
     : [process.execPath, runnerArgs]
@@ -108,9 +126,7 @@ function runMode(name, configFile, runDir, opts) {
       log.end(() => {
         const text = readFileSync(logFile, 'utf8')
         const match = [...text.matchAll(SUMMARY)].at(-1)
-        const counts = match
-          ? { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] }
-          : null
+        const counts = match ? { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] } : null
         const resources = useTime && existsSync(timeFile) ? parseTime(readFileSync(timeFile, 'utf8')) : null
         resolvePromise({ name, exitCode: code ?? 1, signal, wallSeconds, counts, resources, logFile })
       })
@@ -164,7 +180,11 @@ function printTable(results, resourcesCapture) {
     return row
   })
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((row) => row[i].length)))
-  const fmt = (row) => row.map((cell, i) => cell.padEnd(widths[i])).join('  ').trimEnd()
+  const fmt = (row) =>
+    row
+      .map((cell, i) => cell.padEnd(widths[i]))
+      .join('  ')
+      .trimEnd()
   console.log('\n' + fmt(header))
   console.log(widths.map((w) => '-'.repeat(w)).join('  '))
   for (const row of rows) console.log(fmt(row))
@@ -197,7 +217,9 @@ async function main() {
     const results = []
     for (const name of opts.modes) {
       const configFile = writeConfig(configDir, name, !opts.noHistory)
-      const title = opts.noHistory ? MODES[name].title.replace('historySchedule: true', 'historySchedule: false') : MODES[name].title
+      const title = opts.noHistory
+        ? MODES[name].title.replace('historySchedule: true', 'historySchedule: false')
+        : MODES[name].title
       console.log(`\n== running ${title} in ${experimentRoot} ==`)
       const result = await runMode(name, configFile, runDir, opts)
       results.push(result)

@@ -26,7 +26,7 @@ function measure(name, iterations, fn) {
   for (let sample = 0; sample < 11; sample++) {
     const start = performance.now()
     for (let i = 0; i < iterations; i++) fn()
-    samples[sample] = (performance.now() - start) * 1e6 / iterations
+    samples[sample] = ((performance.now() - start) * 1e6) / iterations
   }
 
   return { benchmark: name, median_ns: Math.round(median(samples)), iterations }
@@ -42,13 +42,17 @@ const cases = [
   measure('alias: Oxc resolver', 100_000, () => oxc.sync(root, 'vitest')),
   measure('package: Node import.meta.resolve', 100_000, () => import.meta.resolve('vite')),
   measure('package: Oxc resolver', 10_000, () => oxc.sync(root, 'vite')),
-  measure('relative: Node import.meta.resolve', 100_000, () => import.meta.resolve('./environment.js', new URL('./src/worker.ts', import.meta.url))),
+  measure('relative: Node import.meta.resolve', 100_000, () =>
+    import.meta.resolve('./environment.js', new URL('./src/worker.ts', import.meta.url)),
+  ),
   measure('relative: Oxc resolver', 10_000, () => oxc.resolveFileSync(workerFile, './environment.js')),
 ]
 
 console.log(`Node ${process.version}; oxc-resolver ${oxc.constructor.name}`)
-console.table(cases.map(({ benchmark, median_ns, iterations }) => ({
-  benchmark,
-  'median ns/op': median_ns,
-  iterations,
-})))
+console.table(
+  cases.map(({ benchmark, median_ns, iterations }) => ({
+    benchmark,
+    'median ns/op': median_ns,
+    iterations,
+  })),
+)

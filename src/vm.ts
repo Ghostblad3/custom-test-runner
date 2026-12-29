@@ -76,7 +76,7 @@ function createRegistry(options: WorkerOptions) {
       descriptor.get = () => Reflect.apply(get, globalThis, [])
     }
     if (descriptor.set) {
-      descriptor.set = value => {
+      descriptor.set = (value) => {
         Object.defineProperty(context, name, { value, writable: true, configurable: true })
       }
     }
@@ -119,7 +119,9 @@ function createRegistry(options: WorkerOptions) {
 
   const extensions: NodeJS.RequireExtensions = {
     '.js': loadJavaScript,
-    '.json': (mod, filename) => { mod.exports = context.JSON.parse(readFileSync(filename, 'utf8')) },
+    '.json': (mod, filename) => {
+      mod.exports = context.JSON.parse(readFileSync(filename, 'utf8'))
+    },
     '.node': (mod, filename) => {
       if (!options.vmNative) throw new Error(`Native addons require isolate: true or test.vmNative: ${filename}`)
 
@@ -191,7 +193,8 @@ function createRegistry(options: WorkerOptions) {
       const builtin = hostRequire(url)
 
       if (url === 'node:util') return namespaceOf(util)
-      if (url === 'node:module') return namespaceOf({ ...builtin, Module: LocalModule, createRequire: localRequire }, LocalModule)
+      if (url === 'node:module')
+        return namespaceOf({ ...builtin, Module: LocalModule, createRequire: localRequire }, LocalModule)
 
       return namespaceOf(builtin)
     }
@@ -287,9 +290,13 @@ function createRegistry(options: WorkerOptions) {
 
     if (!pending) {
       pending = Promise.resolve(importNamespace(url, true)).then(async (namespace) => {
-        const mod = new SyntheticModule(Object.keys(namespace), function () {
-          for (const key of Object.keys(namespace)) this.setExport(key, namespace[key])
-        }, { context, identifier: url })
+        const mod = new SyntheticModule(
+          Object.keys(namespace),
+          function () {
+            for (const key of Object.keys(namespace)) this.setExport(key, namespace[key])
+          },
+          { context, identifier: url },
+        )
 
         await mod.link(() => {
           throw new Error(`Unexpected import from ${url}`)
@@ -326,7 +333,10 @@ export async function createSharedRuntime(options: WorkerOptions, request: Param
 
   const { load, importEntry, compile } = createRegistry(options)
   const instance = await dynamicImportScope.run(load, async () => {
-    const { createRuntime } = (await importEntry(runtime, import.meta.url)) as typeof import('./runtime/file-runtime.js')
+    const { createRuntime } = (await importEntry(
+      runtime,
+      import.meta.url,
+    )) as typeof import('./runtime/file-runtime.js')
 
     return createRuntime(structuredClone(options), request, compile)
   })

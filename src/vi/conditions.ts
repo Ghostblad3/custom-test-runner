@@ -27,8 +27,7 @@ export function resetConditions(mock?: object) {
     for (const chain of conditions.get(mock) ?? []) chain.behaviors.length = 0
 
     conditions.delete(mock)
-  }
-  else {
+  } else {
     conditions = new WeakMap()
     generation++
   }
@@ -52,7 +51,10 @@ export function resolveBehavior(mock: object, receiver: unknown, args: unknown[]
       }
     }
 
-    if (chain.onUnmatched === 'throw') return () => { throw new Error('No matching vi.when behavior for this call') }
+    if (chain.onUnmatched === 'throw')
+      return () => {
+        throw new Error('No matching vi.when behavior for this call')
+      }
     if (typeof chain.onUnmatched === 'function') {
       const handler = chain.onUnmatched
 
@@ -68,8 +70,11 @@ export function mockExhausted(value: unknown) {
 
   if (!chain) throw new TypeError('Expected a vi.when chain')
 
-  return chain.generation === generation && chain.behaviors.length > 0 && chain.behaviors.every(behavior =>
-    behavior.calls >= (behavior.limit === Infinity ? 1 : behavior.limit))
+  return (
+    chain.generation === generation &&
+    chain.behaviors.length > 0 &&
+    chain.behaviors.every((behavior) => behavior.calls >= (behavior.limit === Infinity ? 1 : behavior.limit))
+  )
 }
 
 export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { onUnmatched?: Unmatched } = {}) {
@@ -83,7 +88,8 @@ export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { o
     function add(action: Action, limit?: Limit) {
       const times = limit?.times ?? Infinity
 
-      if (times !== Infinity && (!Number.isSafeInteger(times) || times < 1)) throw new RangeError('times must be a positive integer')
+      if (times !== Infinity && (!Number.isSafeInteger(times) || times < 1))
+        throw new RangeError('times must be a positive integer')
 
       chain.behaviors.push({ args, action, limit: times, calls: 0 })
 
@@ -94,8 +100,17 @@ export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { o
       calledWith,
       thenReturn: (value: ReturnType<T>, limit?: Limit) => add(() => value, limit),
       thenReturnOnce: (value: ReturnType<T>) => add(() => value, { times: 1 }),
-      thenThrow: (error: unknown, limit?: Limit) => add(() => { throw error }, limit),
-      thenThrowOnce: (error: unknown) => add(() => { throw error }, { times: 1 }),
+      thenThrow: (error: unknown, limit?: Limit) =>
+        add(() => {
+          throw error
+        }, limit),
+      thenThrowOnce: (error: unknown) =>
+        add(
+          () => {
+            throw error
+          },
+          { times: 1 },
+        ),
       thenResolve: (value: Awaited<ReturnType<T>>, limit?: Limit) => add(() => Promise.resolve(value), limit),
       thenResolveOnce: (value: Awaited<ReturnType<T>>) => add(() => Promise.resolve(value), { times: 1 }),
       thenReject: (error: unknown, limit?: Limit) => add(() => Promise.reject(error), limit),

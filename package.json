@@ -2,13 +2,14 @@
   "name": "custom-test-runner",
   "version": "0.1.0",
   "private": true,
-  "type": "module",
-  "engines": {
-    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
-  },
   "bin": {
     "custom-test-runner": "./dist/cli.js"
   },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "type": "module",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -24,10 +25,6 @@
       "types": "./dist/globals.d.ts"
     }
   },
-  "files": [
-    "dist",
-    "README.md"
-  ],
   "scripts": {
     "build": "tsc && rolldown src/index.ts src/runner.ts src/vi.ts src/assertion.ts src/snapshots.ts --platform node --format esm --external rolldown/utils --dir dist --chunkFileNames shared-[name].js",
     "typecheck": "tsc --noEmit",
@@ -61,18 +58,6 @@
     "rolldown": "~1.5.1",
     "vite": "8.3.5"
   },
-  "peerDependencies": {
-    "happy-dom": ">=20",
-    "jsdom": ">=27"
-  },
-  "peerDependenciesMeta": {
-    "happy-dom": {
-      "optional": true
-    },
-    "jsdom": {
-      "optional": true
-    }
-  },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -87,6 +72,21 @@
     "react-dom": "^19.2.0",
     "typescript": "^6.0.0",
     "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "happy-dom": ">=20",
+    "jsdom": ">=27"
+  },
+  "peerDependenciesMeta": {
+    "happy-dom": {
+      "optional": true
+    },
+    "jsdom": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": "^22.18.0 || ^24.0.0 || >=26.0.0"
   },
   "packageManager": "pnpm@11.29.0"
 }

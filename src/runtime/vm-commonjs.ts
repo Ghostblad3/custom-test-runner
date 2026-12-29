@@ -28,7 +28,8 @@ export function compileCommonJsScript(filename: string, domBundle: WorkerOptions
       },
     })
 
-    if (code === undefined && (filename === domBundle || url.includes('/node_modules/'))) compiledScripts.set(filename, script)
+    if (code === undefined && (filename === domBundle || url.includes('/node_modules/')))
+      compiledScripts.set(filename, script)
   }
 
   return script
@@ -41,6 +42,7 @@ export function isEsmFile(filename: string, url: string): boolean {
   // With no package.json above the file, findPackageJSON returns the file itself, which is not JSON.
   const manifest = findPackageJSON(url)
 
-  return !!manifest && basename(manifest) === 'package.json' && JSON.parse(readFileSync(manifest, 'utf8')).type === 'module'
+  return (
+    !!manifest && basename(manifest) === 'package.json' && JSON.parse(readFileSync(manifest, 'utf8')).type === 'module'
+  )
 }
-

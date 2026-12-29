@@ -53,14 +53,14 @@ Run `pnpm lint` to check for lint issues or `pnpm lint:fix` to apply supported f
 
 ## Migrate a suite
 
-| Area | What to change |
-| --- | --- |
-| Imports | Replace `vitest` with `custom-test-runner`, or enable the [runtime alias](#keep-existing-vitest-imports). The package ships ESM; supported Node versions can also load its API with `require()`. |
-| Globals | Use explicit imports or set `test.globals: true`. For TypeScript globals add `custom-test-runner/globals` to `compilerOptions.types`. |
-| Setup | Put shared setup in `test.setupFiles`. With globals disabled, register React Testing Library cleanup explicitly: import `afterEach` and call `afterEach(cleanup)` in setup. |
-| DOM assertions | With the alias enabled, `@testing-library/jest-dom/vitest` works unchanged. Otherwise use `@testing-library/jest-dom/matchers` with `expect.extend(matchers)`. Augment the exported `Matchers` interface for custom matcher types. |
-| Snapshots | New external snapshots use JSON `.snap` files. Alias mode reads and updates existing Vitest snapshots without executing them. Outside alias mode, use `-u` to regenerate them as JSON. Inline updates support direct matcher calls in the test file. |
-| Types | Import `expectTypeOf` and `assertType` from the runner. Run `tsc --noEmit` separately; running a test does not type-check it. |
+| Area           | What to change                                                                                                                                                                                                                                       |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Imports        | Replace `vitest` with `custom-test-runner`, or enable the [runtime alias](#keep-existing-vitest-imports). The package ships ESM; supported Node versions can also load its API with `require()`.                                                     |
+| Globals        | Use explicit imports or set `test.globals: true`. For TypeScript globals add `custom-test-runner/globals` to `compilerOptions.types`.                                                                                                                |
+| Setup          | Put shared setup in `test.setupFiles`. With globals disabled, register React Testing Library cleanup explicitly: import `afterEach` and call `afterEach(cleanup)` in setup.                                                                          |
+| DOM assertions | With the alias enabled, `@testing-library/jest-dom/vitest` works unchanged. Otherwise use `@testing-library/jest-dom/matchers` with `expect.extend(matchers)`. Augment the exported `Matchers` interface for custom matcher types.                   |
+| Snapshots      | New external snapshots use JSON `.snap` files. Alias mode reads and updates existing Vitest snapshots without executing them. Outside alias mode, use `-u` to regenerate them as JSON. Inline updates support direct matcher calls in the test file. |
+| Types          | Import `expectTypeOf` and `assertType` from the runner. Run `tsc --noEmit` separately; running a test does not type-check it.                                                                                                                        |
 
 Supported test APIs include suites, hooks, `.each` array and table cases, `.for` array cases, `.only`, `.skip`, `.skipIf`, `.runIf`, `.todo`, Jest-style and Chai assertions, custom and asymmetric matchers, assertion counts, `expect.soft`, `expect.poll`, snapshots, spies, and fake timers. Unlike `.each`, `.for` passes the whole row as its first argument and the test context as its second.
 

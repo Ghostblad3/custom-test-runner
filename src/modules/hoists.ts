@@ -1,4 +1,4 @@
-import { type ESTree,parseSync,Visitor } from 'rolldown/utils'
+import { type ESTree, parseSync, Visitor } from 'rolldown/utils'
 import MagicString from 'magic-string'
 import { ssrDynamicImportKey, ssrImportKey } from 'vite/module-runner'
 
@@ -155,8 +155,7 @@ function rewriteHoists(code: string, id: string): string {
   if (!/\.(?:doMock|doUnmock|mock|unmock|hoisted)\s*\(/.test(code)) return code
 
   const hasHoists = /\.(?:mock|unmock|hoisted)\s*\(/.test(code)
-  const hasTypedMocks =
-    /\.(?:doMock|doUnmock)\s*\(\s*__vite_ssr_dynamic_import__/.test(code)
+  const hasTypedMocks = /\.(?:doMock|doUnmock)\s*\(\s*__vite_ssr_dynamic_import__/.test(code)
 
   if (!hasHoists && !hasTypedMocks) return code
 

@@ -57,8 +57,9 @@ async function createProject({ name, environment, files, source, ext }) {
     join(project, 'custom-test-runner.config.mjs'),
     `export default { test: { maxWorkers: 2, environment: ${JSON.stringify(environment)} } }\n`,
   )
-  await Promise.all(Array.from({ length: files }, (_, i) =>
-    writeFile(join(project, `sample-${i}.test.${ext}`), source(i))))
+  await Promise.all(
+    Array.from({ length: files }, (_, i) => writeFile(join(project, `sample-${i}.test.${ext}`), source(i))),
+  )
   return project
 }
 

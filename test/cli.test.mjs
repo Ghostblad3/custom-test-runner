@@ -172,8 +172,9 @@ test('reads static Vitest snapshots, preserves their format on update, and rejec
   assert.ok((await readFile(path, 'utf8')).startsWith(header))
   assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
   await writeFile(path, header + 'exports[`legacy > value 1`] = `${process.exit(0)}`;\n')
-  await assert.rejects(run('--vitest-alias'), (error) =>
-    error.code === 1 && /Unsupported snapshot entry/.test(error.stderr),
+  await assert.rejects(
+    run('--vitest-alias'),
+    (error) => error.code === 1 && /Unsupported snapshot entry/.test(error.stderr),
   )
 })
 
@@ -376,8 +377,10 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
         process.on('exit', () => writeFileSync('workers.json', JSON.stringify({ live, peak, runs })))
       }
     `,
-    ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => [
-      `sample-${index}.test.ts`, `
+    ...Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [
+        `sample-${index}.test.ts`,
+        `
         import { expect, test } from 'custom-test-runner'
         test('fresh global', async () => {
           expect(globalThis.visited).toBeUndefined()
@@ -385,7 +388,8 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
           await new Promise(resolve => setTimeout(resolve, 10))
         })
       `,
-    ])),
+      ]),
+    ),
   })
   for (const [environment, workers, single] of [
     ['node', 1, false],
@@ -397,7 +401,10 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
       const count = single ? 1 : 12
       const { stdout, stderr } = await runWithEnv(
         { NODE_OPTIONS: `--import=${JSON.stringify(join(cwd, 'track-workers.mjs'))}` },
-        '--environment', environment, '--maxWorkers', String(workers),
+        '--environment',
+        environment,
+        '--maxWorkers',
+        String(workers),
         ...(single ? ['sample-0.test.ts'] : []),
       )
       assert.equal(stderr, '')
@@ -406,7 +413,7 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
       assert.equal(live, 0)
       assert.ok(peak > 0 && peak <= Math.min(workers, count), `peak live workers: ${peak}`)
       assert.equal(runs.length, count)
-      assert.ok(runs.every(files => files.length === 1))
+      assert.ok(runs.every((files) => files.length === 1))
       assert.equal(new Set(runs.flat()).size, count)
     })
   }
@@ -527,7 +534,10 @@ test('shares the environment and dependency cache only with test.isolate disable
       })
     `,
   })
-  for (const [config, shared] of [['shared.config.ts', 'yes'], ['isolated.config.ts', 'no']]) {
+  for (const [config, shared] of [
+    ['shared.config.ts', 'yes'],
+    ['isolated.config.ts', 'no'],
+  ]) {
     const { stdout, stderr } = await runWithEnv({ SHARED: shared }, '--maxWorkers', '1', '--config', config)
     assert.equal(stderr, '')
     assert.match(stdout, /3 passed, 0 failed/)
@@ -555,7 +565,7 @@ test('VM compilation reuses scripts but binds each wrapper to its own global and
 test('VM compilation evicts cold modules before recently reused ones', (t) => {
   const run = t.mock.method(Script.prototype, 'runInContext')
   const context = createContext()
-  const script = id => {
+  const script = (id) => {
     compileModule(context, id, 'return 1', '')
     return run.mock.calls.at(-1).this
   }
@@ -1093,7 +1103,11 @@ test('writes snapshots only with update and validates persisted inline and exter
   const updated = await readFile(join(cwd, 'snapshot.test.tsx'), 'utf8')
   assert.ok(updated.includes(String.raw`expect('inline').toMatchInlineSnapshot("\"inline\"")`))
   assert.ok(updated.includes(String.raw`expect('updated').toMatchInlineSnapshot("\"updated\"")`))
-  assert.ok(updated.includes(String.raw`expect(fail).toThrowErrorMatchingInlineSnapshot("\"test error\""); expect('next').toMatchInlineSnapshot("\"next\"")`))
+  assert.ok(
+    updated.includes(
+      String.raw`expect(fail).toThrowErrorMatchingInlineSnapshot("\"test error\""); expect('next').toMatchInlineSnapshot("\"next\"")`,
+    ),
+  )
   assert.equal(await readFile(join(cwd, 'output.txt'), 'utf8'), 'file value')
   assert.match((await run()).stdout, /1 passed, 0 failed/)
 })

@@ -37,7 +37,8 @@ function nameOf(node: ts.Node, sf: ts.SourceFile): string {
   let name = own ? own.getText(sf) : undefined
   if (!name) {
     const p = node.parent
-    if (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) name = p.name.getText(sf)
+    if (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p))
+      name = p.name.getText(sf)
     else if (ts.isBinaryExpression(p)) name = p.left.getText(sf)
     else name = `<anonymous@${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}>`
   }
@@ -56,7 +57,10 @@ function instrument(file: string, text: string): string {
         let pos = body.getStart(sf) + 1
         if (ts.isConstructorDeclaration(node)) {
           const superCall = body.statements.find(
-            (s) => ts.isExpressionStatement(s) && ts.isCallExpression(s.expression) && s.expression.expression.kind === ts.SyntaxKind.SuperKeyword,
+            (s) =>
+              ts.isExpressionStatement(s) &&
+              ts.isCallExpression(s.expression) &&
+              s.expression.expression.kind === ts.SyntaxKind.SuperKeyword,
           )
           if (superCall) pos = superCall.end
         }
@@ -89,18 +93,28 @@ for (const file of walk(join(root, 'src'))) {
   mkdirSync(join(target, '..'), { recursive: true })
   writeFileSync(target, instrument(rel, readFileSync(file, 'utf8')))
 }
-writeFileSync(join(out, 'tsconfig.json'), JSON.stringify({
-  extends: '../tsconfig.json',
-  compilerOptions: { rootDir: 'src', outDir: 'dist', declaration: false, noEmitOnError: false },
-  include: ['src'],
-}))
+writeFileSync(
+  join(out, 'tsconfig.json'),
+  JSON.stringify({
+    extends: '../tsconfig.json',
+    compilerOptions: { rootDir: 'src', outDir: 'dist', declaration: false, noEmitOnError: false },
+    include: ['src'],
+  }),
+)
 spawnSync(join(root, 'node_modules/.bin/tsc'), ['-p', join(out, 'tsconfig.json')], { stdio: 'inherit' })
 
 const cwd = resolve(root, '../vueuse')
 const started = Date.now()
-const run = spawnSync(process.execPath, [
-  join(out, 'dist/cli.js'), 'run', '--maxWorkers=4', '--config', join(root, 'benchmarks/vueuse.compat.mts'),
-], { cwd, env: { ...process.env, TZ: 'UTC-1', VUEUSE_PROJECT: 'unit', FN_COUNT_DIR: countsDir }, encoding: 'utf8', maxBuffer: 1 << 28 })
+const run = spawnSync(
+  process.execPath,
+  [join(out, 'dist/cli.js'), 'run', '--maxWorkers=4', '--config', join(root, 'benchmarks/vueuse.compat.mts')],
+  {
+    cwd,
+    env: { ...process.env, TZ: 'UTC-1', VUEUSE_PROJECT: 'unit', FN_COUNT_DIR: countsDir },
+    encoding: 'utf8',
+    maxBuffer: 1 << 28,
+  },
+)
 const seconds = ((Date.now() - started) / 1000).toFixed(1)
 const tail = (run.stdout + run.stderr).trim().split('\n').slice(-8).join('\n')
 
@@ -108,7 +122,8 @@ const totals = new Map<string, number>()
 let processes = 0
 for (const f of readdirSync(countsDir)) {
   processes++
-  for (const [k, v] of JSON.parse(readFileSync(join(countsDir, f), 'utf8')) as [string, number][]) totals.set(k, (totals.get(k) ?? 0) + v)
+  for (const [k, v] of JSON.parse(readFileSync(join(countsDir, f), 'utf8')) as [string, number][])
+    totals.set(k, (totals.get(k) ?? 0) + v)
 }
 const rows = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
 const functionLines = new Map<string, number>()
@@ -122,7 +137,8 @@ function instrumentedNameOf(node: ts.Node, sf: ts.SourceFile): string {
   let name = own ? own.getText(sf) : undefined
   if (!name) {
     const p = node.parent
-    if (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p)) name = p.name.getText(sf)
+    if (ts.isVariableDeclaration(p) || ts.isPropertyAssignment(p) || ts.isPropertyDeclaration(p))
+      name = p.name.getText(sf)
     else if (ts.isBinaryExpression(p)) name = p.left.getText(sf)
     else name = `<anonymous@${sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1}>`
   }
@@ -160,12 +176,22 @@ const reportFunction = (key: string) => {
   return `[\`${name}\`](./${file.replace(/ /g, '%20')}${anchor})`
 }
 const lines = [
-  '# Function call counts: vueuse-unit (1 run)', '',
-  `Custom runner src instrumented via \`benchmarks/count-calls.mts\`; exit code ${run.status}, ${seconds}s wall, counts merged from ${processes} process(es).`, '',
-  `${rows.length} distinct functions executed, ${rows.reduce((s, r) => s + r[1], 0)} total calls. Functions never called do not appear.`, '',
-  '| # | Function | Calls |', '| ---: | --- | ---: |',
+  '# Function call counts: vueuse-unit (1 run)',
+  '',
+  `Custom runner src instrumented via \`benchmarks/count-calls.mts\`; exit code ${run.status}, ${seconds}s wall, counts merged from ${processes} process(es).`,
+  '',
+  `${rows.length} distinct functions executed, ${rows.reduce((s, r) => s + r[1], 0)} total calls. Functions never called do not appear.`,
+  '',
+  '| # | Function | Calls |',
+  '| ---: | --- | ---: |',
   ...rows.map(([k, v], i) => `| ${i + 1} | ${reportFunction(k)} | ${v} |`),
-  '', '## Runner output (tail)', '', '```', tail, '```', '',
+  '',
+  '## Runner output (tail)',
+  '',
+  '```',
+  tail,
+  '```',
+  '',
 ]
 writeFileSync(report, lines.join('\n'))
 rmSync(countsDir, { recursive: true, force: true })

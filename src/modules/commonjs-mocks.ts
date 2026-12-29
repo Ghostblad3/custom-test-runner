@@ -1,4 +1,4 @@
-import { type MockEntry,automock } from '../vi.js'
+import { type MockEntry, automock } from '../vi.js'
 import { randomUUID } from 'node:crypto'
 import { createRequire, isBuiltin, registerHooks } from 'node:module'
 import { dirname, resolve } from 'node:path'
@@ -62,7 +62,11 @@ export function createCommonJsMocks(
       // Failed lookups are as costly as successful ones (Node's resolver rereads package.json and stats each path) and
       // register() retries the same unresolvable mock in every file. Cache only the misses register() treats as
       // "not a CommonJS module".
-      if (types.isNativeError(error) && 'code' in error && (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED'))
+      if (
+        types.isNativeError(error) &&
+        'code' in error &&
+        (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')
+      )
         unresolvedPaths.set(key, error)
       throw error
     } finally {
@@ -109,9 +113,7 @@ export function createCommonJsMocks(
       if (types.isPromise(result)) {
         result.catch(() => {})
 
-        throw new TypeError(
-          'CommonJS mock factories must be synchronous; use import() for async factories',
-        )
+        throw new TypeError('CommonJS mock factories must be synchronous; use import() for async factories')
       }
 
       return result
@@ -119,9 +121,7 @@ export function createCommonJsMocks(
 
     const manual = !entry.spy && findManualMock(root, rule.id, original, true)
 
-    return manual
-      ? createRequire(registration)(manual)
-      : automock(loadOriginal(), entry.spy ?? false)
+    return manual ? createRequire(registration)(manual) : automock(loadOriginal(), entry.spy ?? false)
   }
 
   function install() {
@@ -130,14 +130,13 @@ export function createCommonJsMocks(
     Object.defineProperty(globalThis, factorySymbol, { configurable: true, value: evaluate })
     Object.defineProperty(globalThis, virtualModules, {
       configurable: true,
-      value: (url: string) => virtual.has(url) ? () => evaluate(url) : undefined,
+      value: (url: string) => (virtual.has(url) ? () => evaluate(url) : undefined),
     })
     hook = registerHooks({
       resolve(specifier, context, nextResolve) {
         const result = nextResolve(specifier, context)
 
-        if (resolving || !context.conditions.includes('require') || bypass.has(result.url))
-          return result
+        if (resolving || !context.conditions.includes('require') || bypass.has(result.url)) return result
 
         const rule = rules.get(result.url)
 
@@ -166,7 +165,12 @@ export function createCommonJsMocks(
       } catch (error) {
         // Vite can resolve inputs (such as aliases) that Node's require() cannot.
         // A subpath the package does not export for require() is still reachable as an ES module.
-        if (types.isNativeError(error) && 'code' in error && (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')) return
+        if (
+          types.isNativeError(error) &&
+          'code' in error &&
+          (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')
+        )
+          return
 
         throw error
       }

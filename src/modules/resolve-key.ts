@@ -12,5 +12,7 @@ export function resolveKey(id: string, importer: string | undefined): string {
 
   const bare = !/^[./\\\0]|[:\0]/.test(id)
 
-  return bare && !from.includes('/node_modules/') && !from.includes('\\node_modules\\') ? `\0bare\0${id}` : `${from}\0${id}`
+  return bare && !from.includes('/node_modules/') && !from.includes('\\node_modules\\')
+    ? `\0bare\0${id}`
+    : `${from}\0${id}`
 }

@@ -17,8 +17,7 @@ function spyOrder(spy: unknown): number | undefined {
 
   const state = spy as MockState
 
-  if (!Array.isArray(state.mock?.invocationCallOrder))
-    throw new TypeError('Expected a spy or mock function')
+  if (!Array.isArray(state.mock?.invocationCallOrder)) throw new TypeError('Expected a spy or mock function')
 
   return state.mock.invocationCallOrder[0]
 }
@@ -59,23 +58,13 @@ export const customMatchers = {
       `to have resolved ${count} times`,
     )
   },
-  toHaveResolvedWith(
-    this: { equals(a: unknown, b: unknown): boolean },
-    value: unknown,
-    expected: unknown,
-  ) {
+  toHaveResolvedWith(this: { equals(a: unknown, b: unknown): boolean }, value: unknown, expected: unknown) {
     return match(
-      resolvedResults(value).some(
-        (result) => result.resolved && this.equals(result.value, expected),
-      ),
+      resolvedResults(value).some((result) => result.resolved && this.equals(result.value, expected)),
       'to have resolved with the given value',
     )
   },
-  toHaveLastResolvedWith(
-    this: { equals(a: unknown, b: unknown): boolean },
-    value: unknown,
-    expected: unknown,
-  ) {
+  toHaveLastResolvedWith(this: { equals(a: unknown, b: unknown): boolean }, value: unknown, expected: unknown) {
     const result = resolvedResults(value).at(-1)
 
     return match(
@@ -89,8 +78,7 @@ export const customMatchers = {
     n: number,
     expected: unknown,
   ) {
-    if (!Number.isSafeInteger(n) || n < 1)
-      throw new RangeError('Call index must be a positive integer')
+    if (!Number.isSafeInteger(n) || n < 1) throw new RangeError('Call index must be a positive integer')
 
     const result = resolvedResults(value)[n - 1]
 
@@ -172,22 +160,13 @@ for (const [name, count] of [
   ['calledThrice', 3],
 ] as const) {
   Assertion.addProperty(name, function () {
-    invokeChaiSpy(
-      this,
-      count === null ? 'toHaveBeenCalled' : 'toHaveBeenCalledTimes',
-      count === null ? [] : [count],
-    )
+    invokeChaiSpy(this, count === null ? 'toHaveBeenCalled' : 'toHaveBeenCalledTimes', count === null ? [] : [count])
   })
 }
 
 type Matchers = typeof customMatchers & typeof coreMatchers
 export type BoundMatchers = {
-  [K in keyof Matchers]: Matchers[K] extends (
-    actual: never,
-    ...args: infer A
-  ) => unknown
-    ? (...args: A) => void
-    : never
+  [K in keyof Matchers]: Matchers[K] extends (actual: never, ...args: infer A) => unknown ? (...args: A) => void : never
 }
 
 export type { MatcherContext } from './runtime.js'

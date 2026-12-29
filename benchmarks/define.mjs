@@ -29,9 +29,7 @@ function optimized(key, value) {
 function run(fn) {
   for (let index = 0; index < calls; index++) {
     const key = keys[index % keys.length]
-    const value = index % 60 < 4
-      ? { value: target, writable: true }
-      : { get: () => target, set: () => {} }
+    const value = index % 60 < 4 ? { value: target, writable: true } : { get: () => target, set: () => {} }
 
     fn(key, value)
   }
@@ -77,14 +75,14 @@ console.table([
   {
     implementation: 'original',
     'median ms': +originalMs.toFixed(3),
-    'ns/call': Math.round(originalMs * 1e6 / calls),
+    'ns/call': Math.round((originalMs * 1e6) / calls),
   },
   {
     implementation: 'optimized',
     'median ms': +optimizedMs.toFixed(3),
-    'ns/call': Math.round(optimizedMs * 1e6 / calls),
+    'ns/call': Math.round((optimizedMs * 1e6) / calls),
   },
 ])
 const savedMs = originalMs - optimizedMs
-const improvement = savedMs / originalMs * 100
+const improvement = (savedMs / originalMs) * 100
 console.log(`Difference: ${savedMs.toFixed(3)} ms saved (${improvement.toFixed(1)}%)`)
