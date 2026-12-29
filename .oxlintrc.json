@@ -23,7 +23,13 @@
     ],
     "import/first": "error",
     "import/named": "error",
-    "eslint/no-await-in-loop": "off"
+    "oxc/no-accumulating-spread": "warn",
+    "eslint/no-await-in-loop": "warn",
+    "oxc/no-map-spread": "warn",
+    "eslint/no-useless-call": "warn",
+    "unicorn/prefer-array-find": "warn",
+    "unicorn/prefer-array-flat-map": "warn",
+    "unicorn/prefer-set-has": "warn"
   },
   "plugins": ["oxc", "typescript", "unicorn", "import"],
   "categories": {
