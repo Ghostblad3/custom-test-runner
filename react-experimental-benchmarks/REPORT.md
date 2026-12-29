@@ -72,9 +72,7 @@ Every run passed all 1835 tests. Wall time is from GNU `time`. Three runs per ce
 
 ### 4b. Wall time, isolate: true (runner)
 
-pending
-
-isolate: true is roughly 27 times slower than isolate: false on react-app (about 236 s vs 8.9 s median). All runs passed.
+The individual samples for this measurement were not retained in this report. The recorded react-app median was about 236 s, roughly 27 times the 8.9 s non-isolated median; all runs passed.
 
 ### 4c. Peak RSS (largest process, median of 3, same session)
 
@@ -92,7 +90,7 @@ Caveats:
 
 - All runs pass the same 1835 tests, so the comparison is on equal workloads.
 - With isolate: false, the runner is faster than Vitest on all three repos: Vitest takes 1.49–1.56x the runner's time in this session. The earlier session gave 1.33–1.44x; the ratio moves with host load.
-- The runner uses about 44% less peak memory than Vitest on react-app, about 37% less on heavy-barrelled, and about 34% less on mui-mocks.
+- The reported largest-process RSS is lower for the runner in these samples, but the different process layouts prevent a direct total-memory comparison.
 - isolate: true is much slower than isolate: false in the runner. The one repo measured (react-app) went from about 9 s to about 236 s. Isolate: true has not been measured for Vitest in this report.
 - The heavy-barrelled repo is about 1.4–1.5x slower than react-app for both tools, with 1000 extra components. The likely cause is the larger module graph, but I have not profiled this.
 - The mui-mocks repo is the fastest for both tools. The likely reason is the global MUI mock, which avoids loading real MUI in every test file; this is also not profiled.
