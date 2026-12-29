@@ -2,12 +2,21 @@ import { type ESTree, parseSync, Visitor } from 'rolldown/utils'
 import MagicString from 'magic-string'
 import { ssrDynamicImportKey, ssrImportKey } from 'vite/module-runner'
 
-/** Identifies an AST identifier without treating similarly named properties as bindings. */
+/**
+ * Identifies an AST identifier without treating similarly named properties as bindings.
+ * @param node Syntax tree node being inspected.
+ * @param name Name used to identify the test, option, or operation.
+ * @returns The boolean produced by isNamed.
+ */
 function isNamed(node: ESTree.Node, name: string): boolean {
   return node.type === 'Identifier' && node.name === name
 }
 
-/** Recognizes mock APIs that Vite must move ahead of static imports. */
+/**
+ * Recognizes mock APIs that Vite must move ahead of static imports.
+ * @param node Syntax tree node being inspected.
+ * @returns The ESTree.CallExpression | undefined produced by getHoistableCall.
+ */
 function getHoistableCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
   if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return
 
@@ -25,7 +34,11 @@ function getHoistableCall(node?: ESTree.Expression | null): ESTree.CallExpressio
   }
 }
 
-/** Finds imports of the runner API that need to move beside hoisted mock calls. */
+/**
+ * Finds imports of the runner API that need to move beside hoisted mock calls.
+ * @param node Syntax tree node being inspected.
+ * @returns The ESTree.CallExpression | undefined produced by getDynamicImportCall.
+ */
 function getDynamicImportCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
   if (
     node?.type === 'AwaitExpression' &&
@@ -36,7 +49,12 @@ function getDynamicImportCall(node?: ESTree.Expression | null): ESTree.CallExpre
   }
 }
 
-/** Replaces transformed dynamic imports with the literal IDs consumed by mock registration. */
+/**
+ * Replaces transformed dynamic imports with the literal IDs consumed by mock registration.
+ * @param call Call expression being rewritten or inspected.
+ * @param source Source text or object to transform.
+ * @returns Nothing.
+ */
 function rewriteMockImportArgument(call: ESTree.CallExpression, source: MagicString): void {
   const first = call.arguments[0]
 
@@ -51,8 +69,19 @@ function rewriteMockImportArgument(call: ESTree.CallExpression, source: MagicStr
   source.overwrite(first.start, first.end, JSON.stringify(literal.value))
 }
 
+/**
+ * Rewrites transformed dynamic imports passed to doMock and doUnmock calls.
+ * @param ast Parsed syntax tree being inspected or transformed.
+ * @param source Source text or object to transform.
+ * @returns Nothing.
+ */
 function rewriteDynamicMocks(ast: ESTree.Program, source: MagicString): void {
   new Visitor({
+    /**
+     * call expression.
+     * @param call Call expression being rewritten or inspected.
+     * @returns The value returned by this function (void).
+     */
     CallExpression(call) {
       if (
         call.callee.type === 'MemberExpression' &&
@@ -64,7 +93,11 @@ function rewriteDynamicMocks(ast: ESTree.Program, source: MagicString): void {
   }).visit(ast)
 }
 
-/** Collects imports tied to a hoisted call and the calls themselves. */
+/**
+ * Collects imports tied to a hoisted call and the calls themselves.
+ * @param ast Parsed syntax tree being inspected or transformed.
+ * @returns The value returned by this function ({ matches: Map<ESTree.Node, ESTree.CallExpression[]>; bindingNames: Set<string>; }).
+ */
 function collectHoists(ast: ESTree.Program) {
   const matches = new Map<ESTree.Node, ESTree.CallExpression[]>()
   const bindingNames = new Set<string>()
@@ -97,7 +130,15 @@ function collectHoists(ast: ESTree.Program) {
   return { matches, bindingNames }
 }
 
-/** Moves selected statements while preserving their original source locations. */
+/**
+ * Moves selected statements while preserving their original source locations.
+ * @param ast Parsed syntax tree being inspected or transformed.
+ * @param code Source code being compiled or transformed.
+ * @param source Source text or object to transform.
+ * @param matches Collected matcher call sites or other match records.
+ * @param bindingNames Names already bound in the transformed module.
+ * @returns The value returned by this function ({ apiImports: string[]; hoists: string[]; }).
+ */
 function extractHoists(
   ast: ESTree.Program,
   code: string,
@@ -135,7 +176,12 @@ function extractHoists(
   return { apiImports, hoists }
 }
 
-/** Adjusts inline source-map offsets after adding statements before the module body. */
+/**
+ * Adjusts inline source-map offsets after adding statements before the module body.
+ * @param code Source code being compiled or transformed.
+ * @param prefix Text added before the transformed source.
+ * @returns The string produced by preserveSourceMap.
+ */
 function preserveSourceMap(code: string, prefix: string): string {
   return `${prefix}${code}`.replace(
     /^(\/\/# sourceMappingURL=data:application\/json[^,]*,)([A-Za-z0-9+/=]+)$/m,
@@ -149,7 +195,12 @@ function preserveSourceMap(code: string, prefix: string): string {
   )
 }
 
-/** Moves Vitest-compatible mock declarations ahead of transformed static imports. */
+/**
+ * Moves Vitest-compatible mock declarations ahead of transformed static imports.
+ * @param code Source code being compiled or transformed.
+ * @param id Module identifier or specifier being processed.
+ * @returns The string produced by rewriteHoists.
+ */
 function rewriteHoists(code: string, id: string): string {
   // Scan common modules once; detailed mock detection only runs on candidate files.
   if (!/\.(?:doMock|doUnmock|mock|unmock|hoisted)\s*\(/.test(code)) return code
@@ -183,13 +234,14 @@ function rewriteHoists(code: string, id: string): string {
   return preserveSourceMap(source.toString(), prefix)
 }
 
+/** Creates a source transform that caches mock-hoist rewrites by module ID and source. */
 export function createHoistTransform() {
   const cache = new Map<string, { source: string; rewritten: string }>()
 
   return (source: string, id: string): string => {
-    const previous = cache.get(id)
+    const cachedTransform = cache.get(id)
 
-    if (previous?.source === source) return previous.rewritten
+    if (cachedTransform?.source === source) return cachedTransform.rewritten
 
     const rewritten = rewriteHoists(source, id)
 

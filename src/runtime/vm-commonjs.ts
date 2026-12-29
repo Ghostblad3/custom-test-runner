@@ -10,6 +10,13 @@ import type { WorkerOptions } from './protocol.js'
 const compiledScripts = new Map<string, Script>()
 export const dynamicImportScope = new AsyncLocalStorage<(id: string, parent: string) => Promise<Module>>()
 
+/**
+ * Compiles a CommonJS wrapper and caches reusable file-backed scripts.
+ * @param filename Source file path associated with the operation.
+ * @param domBundle Optional bundle used by the DOM runtime.
+ * @param code Source code being compiled or transformed.
+ * @returns The value returned by this function (Script).
+ */
 export function compileCommonJsScript(filename: string, domBundle: WorkerOptions['domBundle'], code?: string) {
   let script = code === undefined ? compiledScripts.get(filename) : undefined
 
@@ -19,6 +26,11 @@ export function compileCommonJsScript(filename: string, domBundle: WorkerOptions
 
     script = new Script(`(function(exports, require, module, __filename, __dirname) {${source}\n})`, {
       filename,
+      /**
+       * import module dynamically.
+       * @param id Module identifier or specifier being processed.
+       * @returns The value returned by this function (Promise<Module>).
+       */
       importModuleDynamically(id) {
         const load = dynamicImportScope.getStore()
 
@@ -35,6 +47,12 @@ export function compileCommonJsScript(filename: string, domBundle: WorkerOptions
   return script
 }
 
+/**
+ * Determines whether a JavaScript file is ESM from its extension or nearest package metadata.
+ * @param filename Source file path associated with the operation.
+ * @param url Module URL used for lookup or evaluation.
+ * @returns The boolean produced by isEsmFile.
+ */
 export function isEsmFile(filename: string, url: string): boolean {
   if (filename.endsWith('.mjs')) return true
   if (!filename.endsWith('.js')) return false

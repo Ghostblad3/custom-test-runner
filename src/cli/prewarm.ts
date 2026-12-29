@@ -17,7 +17,12 @@ export interface PrewarmedWorker {
   discard(): Promise<void>
 }
 
-/** Starts a test worker thread whose options arrive later in an init message. */
+/**
+ * Starts a test worker thread whose options arrive later in an init message.
+ * @param prewarm Worker prewarm settings to pass to the new thread.
+ * @param vm Whether to run the worker in a shared VM context.
+ * @returns The Worker produced by spawnWorker.
+ */
 export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
   const cache = getCompileCacheDir()
 
@@ -35,7 +40,11 @@ export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
   })
 }
 
-/** Guesses the DOM environment from argv or the config text, without loading Vite. */
+/**
+ * Guesses the DOM environment from argv or the config text, without loading Vite.
+ * @param args Arguments supplied to the function or mock call.
+ * @returns The { root: string; environment: Environment } | undefined produced by guessEnvironment.
+ */
 function guessEnvironment(args: string[]): { root: string; environment: Environment } | undefined {
   const { values } = parseArgs({
     args,
@@ -81,6 +90,8 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
 /**
  * Spawns one worker before Vite is imported so its DOM library loads in parallel with startup.
  * A wrong guess only wastes work on that thread; the real options arrive later.
+ * @param args Arguments supplied to the function or mock call.
+ * @returns The PrewarmedWorker | undefined produced by startPrewarm.
  */
 export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
   const guess = guessEnvironment(args)

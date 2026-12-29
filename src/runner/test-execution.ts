@@ -10,7 +10,14 @@ import { onTestFinished } from './suite-api.js'
 
 const realSetImmediate = globalThis.setImmediate
 
-/** Executes hooks in registration order, stopping after the first setup failure. */
+/**
+ * Executes hooks in registration order, stopping after the first setup failure.
+ * @param suite Suite whose hooks will run.
+ * @param type Lifecycle phase to execute.
+ * @param errors Array that receives thrown hook errors.
+ * @param hookTimeout Default hook timeout in milliseconds, used when a hook has no override.
+ * @returns Resolves after all applicable hooks finish; hook errors are appended to `errors`.
+ */
 export async function runHooks(suite: Suite, type: Hook, errors: unknown[], hookTimeout: number): Promise<void> {
   const hooks = suite.hooks[type]
 
@@ -27,7 +34,14 @@ export async function runHooks(suite: Suite, type: Hook, errors: unknown[], hook
   }
 }
 
-/** Runs one test through its retries, lifecycle hooks, cleanup callbacks, and assertions. */
+/**
+ * Runs one test through its retries, lifecycle hooks, cleanup callbacks, and assertions.
+ * @param task Test task and its callback, timeout, and retry settings.
+ * @param chain Containing suites ordered from outermost to innermost.
+ * @param inheritedErrors Errors from suite setup that prevent the test body from running.
+ * @param options Runner timeouts and mock cleanup settings.
+ * @returns The test's final passed or failed result, including formatted errors on failure.
+ */
 export async function runTestWithRetries(
   task: Task,
   chain: Suite[],

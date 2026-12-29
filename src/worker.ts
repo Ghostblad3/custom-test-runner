@@ -33,6 +33,7 @@ const replies = new Map<
 >()
 let receiveCommand: (command: WorkerCommand) => void
 
+/** Waits for the parent to send the next worker command. */
 function nextCommand() {
   return new Promise<WorkerCommand>((resolve) => {
     receiveCommand = resolve
@@ -80,6 +81,11 @@ const waitStats = process.env.CTR_WORKER_STATS
 const born = performance.now()
 let waitingSince = 0
 
+/**
+ * Sends a module request to the parent and waits for its response.
+ * @param message Message or request payload to process.
+ * @returns The Promise<FetchResult | string> produced by send.
+ */
 function send(message: Parameters<Parameters<typeof createRuntime>[1]>[0]): Promise<FetchResult | string> {
   return new Promise((resolve, reject) => {
     const id = sequence++
@@ -104,6 +110,12 @@ const prefetched = new Map<string, FetchResult | string>()
 // Resolved ids sent ahead, by resolveKey(id, importer). They hold for the run, so they are kept, not used once.
 const prefetchedResolutions = new Map<string, string>()
 
+/** Resolves and fetches modules, reusing worker-local and prefetched results. */
+/**
+ * request.
+ * @param message Message or request payload to process.
+ * @returns The value produced by this function.
+ */
 const request: Parameters<typeof createRuntime>[1] = (message) => {
   if (message.kind === 'resolve') {
     const ahead = prefetchedResolutions.get(resolveKey(message.id, message.importer))
@@ -114,9 +126,9 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
 
   const absolute = message.id.startsWith('/') || message.id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(message.id)
   const key = `${absolute ? '' : (message.importer ?? '')}\0${message.id}\0${message.options ? JSON.stringify(message.options) : 'null'}`
-  let result = fetched.get(key)
+  let fetchResult = fetched.get(key)
 
-  if (!result) {
+  if (!fetchResult) {
     const ahead =
       absolute && !(message.options as { cached?: boolean } | undefined)?.cached
         ? prefetched.get(message.id)
@@ -126,14 +138,18 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
       prefetched.delete(message.id)
       if (waitStats) waitStats.prefetchUsed++
     }
-    result = ahead !== undefined ? Promise.resolve(ahead) : send(message)
-    fetched.set(key, result)
-    result.catch(() => fetched.delete(key))
+    fetchResult = ahead !== undefined ? Promise.resolve(ahead) : send(message)
+    fetched.set(key, fetchResult)
+    fetchResult.catch(() => fetched.delete(key))
   }
 
-  return result
+  return fetchResult
 }
 
+/**
+ * Starts the worker runtime and serves commands until the parent closes it.
+ * @returns The Promise<WorkerCompletion> produced by serve.
+ */
 async function serve(): Promise<WorkerCompletion> {
   let command = nextCommand()
   const options = await initialized

@@ -7,6 +7,12 @@ import { dirname, join, resolve } from 'node:path'
 
 export type BundledEnvironment = 'jsdom' | 'happy-dom'
 
+/**
+ * Resolves the installed entry file for a supported DOM environment.
+ * @param root Project root directory used for resolving files.
+ * @param environment Runtime environment to select or configure.
+ * @returns The string | undefined produced by resolveEnvironmentEntry.
+ */
 function resolveEnvironmentEntry(root: string, environment: BundledEnvironment): string | undefined {
   try {
     return createRequire(resolve(root, 'package.json')).resolve(environment)
@@ -15,7 +21,12 @@ function resolveEnvironmentEntry(root: string, environment: BundledEnvironment):
   }
 }
 
-/** Cache location, keyed by the DOM library installation and its entry file's modification time. */
+/**
+ * Cache location, keyed by the DOM library installation and its entry file's modification time.
+ * @param entry Suite or test entry being processed.
+ * @param environment Runtime environment to select or configure.
+ * @returns The string produced by getBundleCachePath.
+ */
 function getBundleCachePath(entry: string, environment: BundledEnvironment): string {
   const key = createHash('sha1')
     .update(entry)
@@ -26,7 +37,12 @@ function getBundleCachePath(entry: string, environment: BundledEnvironment): str
   return join(tmpdir(), 'custom-test-runner', `${environment}-${key}.cjs`)
 }
 
-/** Returns the path of an already built bundle of the DOM library, if any. */
+/**
+ * Returns the path of an already built bundle of the DOM library, if any.
+ * @param root Project root directory used for resolving files.
+ * @param environment Runtime environment to select or configure.
+ * @returns The string | undefined produced by findDomBundle.
+ */
 export function findDomBundle(root: string, environment: BundledEnvironment = 'jsdom'): string | undefined {
   try {
     const entry = resolveEnvironmentEntry(root, environment)
@@ -41,6 +57,9 @@ export function findDomBundle(root: string, environment: BundledEnvironment = 'j
 /**
  * Bundles the DOM library's many files into one so each worker avoids hundreds of file lookups.
  * Failures are ignored: workers then load jsdom normally.
+ * @param root Project root directory used for resolving files.
+ * @param environment Runtime environment to select or configure.
+ * @returns The Promise<void> produced by buildDomBundle.
  */
 export async function buildDomBundle(root: string, environment: BundledEnvironment = 'jsdom'): Promise<void> {
   try {
@@ -67,6 +86,12 @@ export async function buildDomBundle(root: string, environment: BundledEnvironme
               {
                 name: 'jsdom-paths',
                 // jsdom reads assets relative to its own files, which the bundle no longer sits next to.
+                /**
+                 * transform.
+                 * @param code Source code being compiled or transformed.
+                 * @param id Module identifier or specifier being processed.
+                 * @returns The value returned by this function (string | undefined).
+                 */
                 transform(code, id) {
                   if (!id.includes('/jsdom/') || !/__dirname|require\.resolve\(/.test(code)) return
 

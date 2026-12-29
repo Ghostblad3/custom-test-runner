@@ -31,7 +31,7 @@ return errors
 ## Names and documentation
 
 - Choose function and variable names that state their purpose precisely. Avoid vague names when a more descriptive name makes the value or action clear.
-- Add JSDoc to every function, including internal functions. Describe purpose, parameters, return value, and relevant behavior; keep it accurate as the implementation changes.
+- Add JSDoc to every function, including internal functions. Describe the function's purpose, document each parameter with `@param`, and document its return type and value with `@returns`. Include relevant behavior, and keep the documentation accurate as the implementation changes.
 
 ## Comments
 

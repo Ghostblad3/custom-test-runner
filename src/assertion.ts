@@ -54,26 +54,59 @@ type RuntimeExpect = {
   schemaMatching(schema: { '~standard': { validate(value: unknown): unknown } }): unknown
 }
 
+/**
+ * Adds a user supplied message while preserving the original assertion error as its cause.
+ * @param error Thrown value or error being handled.
+ * @param message Message or request payload to process.
+ * @returns The value returned by this function (unknown).
+ */
 function customMessage(error: unknown, message?: string) {
   if (message === undefined || !(error instanceof Error)) return error
 
   return new Error(message, { cause: error })
 }
 
-function matcherKey(key: string | symbol) {
+/**
+ * Resolves supported matcher aliases to their canonical matcher names.
+ * @param key Property or lookup key to inspect.
+ * @returns The value returned by this function (string | symbol).
+ */
+function resolveMatcherName(key: string | symbol) {
   return isMatcherAlias(key) ? matcherAliases[key] : key
 }
 
+/**
+ * Checks whether a property key names one of the supported matcher aliases.
+ * @param key Property or lookup key to inspect.
+ * @returns The key is keyof typeof matcherAliases produced by isMatcherAlias.
+ */
 function isMatcherAlias(key: PropertyKey): key is keyof typeof matcherAliases {
   return Object.hasOwn(matcherAliases, key)
 }
 
+/**
+ * Checks whether a value is a Chai assertion object.
+ * @param value Value being processed.
+ * @returns The value is Chai.Assertion produced by isAssertion.
+ */
 function isAssertion(value: unknown): value is Chai.Assertion {
   return value instanceof Assertion
 }
 
-function wrap(value: unknown, soft: boolean, message?: string) {
-  function failed(error: unknown) {
+/**
+ * Builds the proxy chain used to run hard or soft assertions on a value.
+ * @param value Value being processed.
+ * @param soft Whether assertion failures should be collected instead of thrown.
+ * @param message Message or request payload to process.
+ * @returns The value returned by this function (object).
+ */
+function createAssertionProxy(value: unknown, soft: boolean, message?: string) {
+  /**
+   * Records or throws an assertion failure according to the selected mode.
+   * @param error Thrown value or error being handled.
+   * @returns The value returned by this function (void).
+   */
+  function handleFailure(error: unknown) {
     const detail = customMessage(error, message)
     const context = assertions.getStore()
 
@@ -83,32 +116,49 @@ function wrap(value: unknown, soft: boolean, message?: string) {
     context.softErrors.push(detail)
   }
 
-  function run(action: () => unknown) {
+  /**
+   * Runs an assertion action and captures synchronous or asynchronous failures.
+   * @param action Function that produces the behavior result.
+   * @returns The value returned by this function (unknown).
+   */
+  function runAssertion(action: () => unknown) {
     try {
       const result = action()
 
       if (!(result instanceof Promise)) return result
 
-      const pending = result.catch(failed)
+      const pending = result.catch(handleFailure)
 
       if (soft) assertions.getStore()?.pending.push(pending)
 
       return pending
     } catch (error) {
-      return failed(error)
+      return handleFailure(error)
     }
   }
 
+  /**
+   * Builds a proxy chain for assertions against promise outcomes.
+   * @param mode Execution mode or behavior to apply.
+   * @param negate Whether to invert the matcher result.
+   * @returns The object produced by asyncChain.
+   */
   function asyncChain(mode: 'resolves' | 'rejects', negate = false): object {
     return new Proxy(
       {},
       {
+        /**
+         * Resolves promise chain properties and invokes the selected matcher.
+         * @param _ Unused value accepted to preserve a compatible function signature.
+         * @param prop Property key or descriptor being copied.
+         * @returns The value returned by this function (object | undefined).
+         */
         get(_, prop) {
           if (prop === 'then') return undefined
           if (prop === 'not') return asyncChain(mode, !negate)
 
           return (...args: unknown[]) =>
-            run(async () => {
+            runAssertion(async () => {
               const input = mode === 'rejects' && typeof value === 'function' ? value() : value
 
               if (!input || typeof input.then !== 'function') throw new TypeError(`Expected a promise for .${mode}`)
@@ -124,15 +174,26 @@ function wrap(value: unknown, soft: boolean, message?: string) {
                   { cause: outcome.received },
                 )
 
-              return invokeMatcher(String(matcherKey(prop)), outcome.received, args, negate, mode)
+              return invokeMatcher(String(resolveMatcherName(prop)), outcome.received, args, negate, mode)
             })
         },
       },
     )
   }
 
+  /**
+   * Wraps Chai's assertion chain to intercept matcher access and failures.
+   * @param owner Chai assertion that owns the current chain.
+   * @returns The object produced by chain.
+   */
   function chain(owner: Chai.Assertion): object {
     return new Proxy(owner, {
+      /**
+       * Wraps Chai chain values and intercepts matcher invocation.
+       * @param target Destination object or runtime target to update.
+       * @param key Property or lookup key to inspect.
+       * @returns The value returned by this function (unknown).
+       */
       get(target, key) {
         if (key === 'then') return undefined
         if (key === 'resolves' || key === 'rejects') return asyncChain(key)
@@ -144,11 +205,18 @@ function wrap(value: unknown, soft: boolean, message?: string) {
           return chain(inverse.not)
         }
 
-        const member = run(() => Reflect.get(target, matcherKey(key)))
+        const member = runAssertion(() => Reflect.get(target, resolveMatcherName(key)))
 
         if (typeof member === 'function') {
           return new Proxy(member, {
-            apply: (method, _, args) => run(() => Reflect.apply(method, target, args)),
+            /**
+             * apply.
+             * @param method Snapshot assertion method name.
+             * @param _ Unused value accepted to preserve a compatible function signature.
+             * @param args Arguments supplied to the function or mock call.
+             * @returns Returns a value of type unknown.
+             */
+            apply: (method, _, args) => runAssertion(() => Reflect.apply(method, target, args)),
           })
         }
 
@@ -160,16 +228,33 @@ function wrap(value: unknown, soft: boolean, message?: string) {
   return chain(chaiExpect(value))
 }
 
+/**
+ * Creates retrying matcher chains that repeatedly evaluate a callback.
+ * @param callback Function to invoke for this operation.
+ * @param options Settings that control this operation.
+ * @returns The value returned by this function (object).
+ */
 function poll(callback: () => unknown, options: PollOptions = {}) {
+  /**
+   * proxy.
+   * @param negate Whether to invert the matcher result.
+   * @returns The object produced by proxy.
+   */
   const proxy = (negate: boolean): object =>
     new Proxy(
       {},
       {
+        /**
+         * Builds a retrying matcher call, including its negated form.
+         * @param _ Unused value accepted to preserve a compatible function signature.
+         * @param key Property or lookup key to inspect.
+         * @returns The value returned by this function (object | undefined).
+         */
         get(_, key) {
           if (key === 'not') return proxy(!negate)
           if (key === 'then') return undefined
 
-          key = matcherKey(key)
+          key = resolveMatcherName(key)
 
           return (...args: unknown[]) =>
             waitForResult(
@@ -193,26 +278,51 @@ function poll(callback: () => unknown, options: PollOptions = {}) {
   return proxy(false)
 }
 
+/**
+ * Throws an assertion failure with the supplied message.
+ * @param message Message or request payload to process.
+ */
 function fail(message = 'Assertion failed'): never {
   throw new Error(message)
 }
 
 const staticMethods = {
-  soft: (value: unknown, message?: string) => wrap(value, true, message) as RuntimeAssertion,
+  /**
+   * soft.
+   * @param value Value being processed.
+   * @param message Message or request payload to process.
+   * @returns Returns a value of type RuntimeAssertion.
+   */
+  soft: (value: unknown, message?: string) => createAssertionProxy(value, true, message) as RuntimeAssertion,
   poll,
   assert,
   fail,
+  /**
+   * unreachable.
+   * @param message Message or request payload to process.
+   * @returns Returns no value; this function always throws.
+   */
   unreachable: (message = 'Reached unreachable code') => fail(message),
   addSnapshotSerializer,
+  /**
+   * Creates an asymmetric matcher from a synchronous Standard Schema validator.
+   * @param schema Standard Schema validator used by the matcher.
+   * @returns The value returned by this function ({ $$typeof: symbol; asymmetricMatch(value: unknown): boolean; toAsymmetricMatcher: () => string; toString: () => string; }).
+   */
   schemaMatching(schema: { '~standard': { validate(value: unknown): unknown } }) {
     return {
       $$typeof: Symbol.for('jest.asymmetricMatcher'),
+      /**
+       * Returns whether the schema accepts the received value.
+       * @param value Value being processed.
+       * @returns The value returned by this function (boolean).
+       */
       asymmetricMatch(value: unknown) {
-        const result = schema['~standard'].validate(value)
+        const validation = schema['~standard'].validate(value)
 
-        if (result instanceof Promise) throw new Error('schemaMatching requires a synchronous validator')
+        if (validation instanceof Promise) throw new Error('schemaMatching requires a synchronous validator')
 
-        return !!result && typeof result === 'object' && !('issues' in result && result.issues)
+        return !!validation && typeof validation === 'object' && !('issues' in validation && validation.issues)
       },
       toAsymmetricMatcher: () => 'SchemaMatching',
       toString: () => 'SchemaMatching',
@@ -221,7 +331,7 @@ const staticMethods = {
 }
 
 const runtime = Object.assign(
-  (value: unknown, message?: string) => wrap(value, false, message) as RuntimeAssertion,
+  (value: unknown, message?: string) => createAssertionProxy(value, false, message) as RuntimeAssertion,
   assertionApi,
   staticMethods,
 )

@@ -39,6 +39,13 @@ const parameters = [
 const requireDeclaration = /\b(?:const|let|var|function|class)\s+require\b/
 const signature = parameters.join(',')
 
+/**
+ * Creates the worker's Vite module runner with mock-aware import and file lifecycle handling.
+ * @param root Project root directory used for resolving files.
+ * @param request Callback used to request module information from the parent.
+ * @param compile Compiler that turns module source into an executable function.
+ * @returns The value returned by this function ({ begin(): void; end(): void; importEntry(path: string, refresh: boolean): Promise<void>; close(): Promise<void>; }).
+ */
 export function createModuleLoader(
   root: string,
   request: (
@@ -61,12 +68,17 @@ export function createModuleLoader(
   // createRequire costs more than a small module's evaluation. Files re-evaluate shared modules with the same
   // importer path, so the require function for a path is reused.
   const requireByFile = new Map<string, ReturnType<typeof createRequire>>()
+  /**
+   * get require for file.
+   * @param file Test or configuration file path being processed.
+   * @returns The value produced by this function.
+   */
   const getRequireForFile = (file: string) => {
-    let value = requireByFile.get(file)
+    let cachedRequire = requireByFile.get(file)
 
-    if (!value) requireByFile.set(file, (value = createRequire(file)))
+    if (!cachedRequire) requireByFile.set(file, (cachedRequire = createRequire(file)))
 
-    return value
+    return cachedRequire
   }
   const mockRegistry = new Map<string, MockEntry>()
   const manualMockPaths = new WeakMap<MockEntry, string>()
@@ -75,24 +87,36 @@ export function createModuleLoader(
   let mockFlushInProgress: Promise<void> | undefined
   let mockedInFile = false
   let baselineModuleIds = new Set<string>()
+  /**
+   * normalize module id.
+   * @param id Module identifier or specifier being processed.
+   * @returns The value produced by this function.
+   */
   const normalizeModuleId = (id: string) => (id.startsWith('file://') ? fileURLToPath(id) : id)
+  /**
+   * resolve.
+   * @param id Module identifier or specifier being processed.
+   * @param from Source module or path.
+   * @returns The value produced by this function.
+   */
   const resolve: Resolve = (id, from) => {
     const importer = normalizeModuleId(from)
     const key = resolveKey(id, importer)
-    let result = resolutionCache.get(key)
+    let resolution = resolutionCache.get(key)
 
-    if (!result) {
-      result = request({ kind: 'resolve', id, importer }).then((path) => {
+    if (!resolution) {
+      resolution = request({ kind: 'resolve', id, importer }).then((path) => {
         if (typeof path !== 'string') throw new Error(`Unexpected resolution for ${id}`)
 
         return normalizeModuleId(path)
       })
-      resolutionCache.set(key, result)
+      resolutionCache.set(key, resolution)
     }
 
-    return result
+    return resolution
   }
 
+  /** Applies queued mock registration changes before an import observes the registry. */
   async function flushMockOperations() {
     if (mockFlushInProgress) await mockFlushInProgress
     if (!pendingMockOperations.length) return
@@ -108,6 +132,12 @@ export function createModuleLoader(
     }
   }
 
+  /**
+   * Imports an unmocked module from the active Vite module context.
+   * @param id Module identifier or specifier being processed.
+   * @param importer Module that requested the import or resolution.
+   * @returns The Promise<T> produced by importOriginalModule.
+   */
   function importOriginalModule<T>(id: string, importer: string): Promise<T> {
     const dynamicImport = dynamicImportsByModule.get(normalizeModuleId(importer))
 
@@ -116,6 +146,12 @@ export function createModuleLoader(
     return dynamicImport(id) as Promise<T>
   }
 
+  /**
+   * Lazily evaluates a factory, manual mock, or generated automock entry.
+   * @param entry Suite or test entry being processed.
+   * @param load Function that loads the original module.
+   * @returns The value returned by this function (Promise<any>).
+   */
   function evaluateMock(entry: MockEntry, load: () => Promise<Module>) {
     return (entry.result ??= Promise.resolve().then(async () => {
       if (entry.factory) return entry.factory(load)
@@ -128,6 +164,13 @@ export function createModuleLoader(
     }))
   }
 
+  /**
+   * Stores an ESM mock and resolves its manual mock file when applicable.
+   * @param id Module identifier or specifier being processed.
+   * @param key Property or lookup key to inspect.
+   * @param entry Suite or test entry being processed.
+   * @returns The value returned by this function (void).
+   */
   function registerEsmMock(id: string, key: string, entry: MockEntry) {
     if (!entry.factory && !entry.spy) {
       const manual = findMock(root, id, key)
@@ -139,6 +182,12 @@ export function createModuleLoader(
   }
 
   // Vitest accepts a mock for a path that does not exist, so an unresolved path keys by its own location.
+  /**
+   * Resolves a mock key, falling back to the importer's path for relative missing modules.
+   * @param id Module identifier or specifier being processed.
+   * @param importer Module that requested the import or resolution.
+   * @returns The Promise<string> produced by resolveMockKey.
+   */
   async function resolveMockKey(id: string, importer: string): Promise<string> {
     try {
       return await resolve(id, importer)
@@ -149,6 +198,13 @@ export function createModuleLoader(
     }
   }
 
+  /**
+   * Imports a registered mock when present, otherwise invokes the real import callback.
+   * @param id Module identifier or specifier being processed.
+   * @param importer Module that requested the import or resolution.
+   * @param real Function or module loader that provides the unmocked implementation.
+   * @returns The value returned by this function (Promise<T>).
+   */
   async function importWithMocks<T>(id: string, importer: string, real: () => Promise<T>) {
     if (pendingMockOperations.length || mockFlushInProgress) await flushMockOperations()
     if (!mockRegistry.size || id === 'custom-test-runner') return real()
@@ -164,6 +220,11 @@ export function createModuleLoader(
     return mock as T
   }
 
+  /**
+   * clear evaluation.
+   * @param module Module object, exports, or module value being processed.
+   * @returns The value produced by this function.
+   */
   const clearEvaluation = (module: {
     promise?: unknown
     exports?: unknown
@@ -183,7 +244,19 @@ export function createModuleLoader(
 
   const evaluator: ModuleEvaluator = {
     startOffset: defaultEvaluator.startOffset,
+    /**
+     * run external module.
+     * @param file Test or configuration file path being processed.
+     * @returns Returns a value of type Promise<any>.
+     */
     runExternalModule: (file) => import(file),
+    /**
+     * run inlined module.
+     * @param context Assertion, VM, or runtime context used by the operation.
+     * @param code Source code being compiled or transformed.
+     * @param module Module object, exports, or module value being processed.
+     * @returns The value returned by this function (Promise<void>).
+     */
     async runInlinedModule(context, code, module) {
       if (evalStats) {
         evalStats.evals++
@@ -223,6 +296,11 @@ export function createModuleLoader(
     },
   }
   const transport: ModuleRunnerTransport = {
+    /**
+     * invoke.
+     * @param payload Message payload to send or process.
+     * @returns The value returned by this function (Promise<{ result: (string | { type: string; source: string; flags: string; })[]; } | { result: string | FetchResult; }>).
+     */
     async invoke(payload) {
       if (payload.type !== 'custom' || payload.event !== 'vite:invoke')
         throw new Error('Unexpected Vite transport payload')
@@ -244,6 +322,13 @@ export function createModuleLoader(
   const runner = new ModuleRunner({ transport, hmr: false, createImportMeta: createNodeImportMeta }, evaluator)
 
   attachModuleMocks({
+    /**
+     * register.
+     * @param id Module identifier or specifier being processed.
+     * @param importer Module that requested the import or resolution.
+     * @param entry Suite or test entry being processed.
+     * @returns The value returned by this function (void).
+     */
     register(id, importer, entry) {
       mockedInFile = true
       commonjs.register(id, normalizeModuleId(importer), entry)
@@ -255,9 +340,21 @@ export function createModuleLoader(
       })
     },
     actual: importOriginalModule,
+    /**
+     * require actual.
+     * @param id Module identifier or specifier being processed.
+     * @param importer Module that requested the import or resolution.
+     * @returns The value returned by this function (unknown).
+     */
     requireActual(id, importer) {
       return commonjs.actual(id, normalizeModuleId(importer))
     },
+    /**
+     * mocked.
+     * @param id Module identifier or specifier being processed.
+     * @param importer Module that requested the import or resolution.
+     * @returns The Promise<T> produced by mocked.
+     */
     async mocked<T>(id: string, importer: string): Promise<T> {
       await flushMockOperations()
       const key = await resolveMockKey(id, importer)
@@ -275,7 +372,10 @@ export function createModuleLoader(
   })
 
   return {
-    /** Marks the start of a test file so its mocks can be told apart from earlier files. */
+    /**
+     * Marks the start of a test file so its mocks can be told apart from earlier files.
+     * @returns Nothing.
+     */
     begin() {
       mockedInFile = false
       baselineModuleIds = new Set(runner.evaluatedModules.idToModuleMap.keys())
@@ -284,6 +384,7 @@ export function createModuleLoader(
      * Ends a test file in a reused worker. Mock registrations do not outlive the file, and modules
      * first evaluated while the file mocked something are evicted so the next file gets real modules.
      * Modules loaded before the file, and files that mock nothing, keep their shared state.
+     * @returns Nothing.
      */
     end() {
       if (!mockedInFile) return
@@ -296,6 +397,12 @@ export function createModuleLoader(
       commonjs.reset()
       mockedInFile = false
     },
+    /**
+     * import entry.
+     * @param path Filesystem path to inspect or load.
+     * @param refresh Whether the cached value should be refreshed.
+     * @returns The value returned by this function (Promise<void>).
+     */
     async importEntry(path: string, refresh: boolean) {
       if (refresh) {
         if (/\.(?:cjs|cts)$/.test(path)) {

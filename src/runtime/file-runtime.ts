@@ -8,12 +8,25 @@ import { configureSnapshots, saveSnapshots } from '../snapshots.js'
 
 const realImmediate = globalThis.setImmediate
 
+/**
+ * Runs one test file, collecting results and cleaning up worker state afterward.
+ * @param file Test or configuration file path being processed.
+ * @param runner Module runner used to resolve and evaluate imports.
+ * @param options Settings that control this operation.
+ * @returns The Promise<TestResult[]> produced by runFile.
+ */
 async function runFile(
   file: string,
   runner: ReturnType<typeof createModuleLoader>,
   options: WorkerOptions,
 ): Promise<TestResult[]> {
   const unhandled: unknown[] = []
+  /** Captures process-level failures only when no other listener will handle them. */
+  /**
+   * capture.
+   * @param event Process event whose error should be captured.
+   * @returns The value produced by this function.
+   */
   const capture = (event: 'unhandledRejection' | 'uncaughtException') => (error: unknown) => {
     if (process.listenerCount(event) === 1) unhandled.push(error)
   }
@@ -56,6 +69,13 @@ async function runFile(
   }
 }
 
+/**
+ * Sets up worker globals, module loading, and optional compatibility aliases.
+ * @param options Settings that control this operation.
+ * @param request Callback used to request module information from the parent.
+ * @param compile Compiler that turns module source into an executable function.
+ * @returns The value returned by this function (Promise<{ run: (file: string) => Promise<TestResult[]>; close: () => Promise<void>; }>).
+ */
 export async function createRuntime(
   options: WorkerOptions,
   request: Parameters<typeof createModuleLoader>[1],
@@ -72,6 +92,13 @@ export async function createRuntime(
 
     if (options.vitestAlias && !options.vm) {
       alias = registerHooks({
+        /**
+         * resolve.
+         * @param specifier Module specifier to resolve or import.
+         * @param context Assertion, VM, or runtime context used by the operation.
+         * @param nextResolve Next Node loader hook for resolving a module.
+         * @returns The value returned by this function (import("module").ResolveFnOutput).
+         */
         resolve(specifier, context, nextResolve) {
           // Dependencies externalized by Vite are loaded directly by Node.
           if (specifier === 'vitest') {
@@ -110,6 +137,11 @@ export async function createRuntime(
       }
     }
 
+    /**
+     * run.
+     * @param file Test or configuration file path being processed.
+     * @returns The value produced by this function.
+     */
     return { run: (file: string) => runFile(file, modules, options), close }
   } catch (error) {
     await close()
@@ -117,6 +149,7 @@ export async function createRuntime(
     throw error
   }
 
+  /** Tears down the environment, module runner, and optional Node hook. */
   async function close() {
     try {
       teardown()

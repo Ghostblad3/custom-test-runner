@@ -19,7 +19,11 @@ interface Candidate {
   insert: boolean
 }
 
-/** Locates pending inline snapshot calls in a single AST walk. */
+/**
+ * Locates pending inline snapshot calls in a single AST walk.
+ * @param state Snapshot or runtime state to update.
+ * @returns The Promise<void> produced by updateInline.
+ */
 export async function updateInline(state: InlineSnapshotState): Promise<void> {
   const source = await readFile(state.file, 'utf8')
   const { parseSync, Visitor } = await import('rolldown/utils')
@@ -55,6 +59,11 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
   }
 
   new Visitor({
+    /**
+     * call expression.
+     * @param node Syntax tree node being inspected.
+     * @returns The value returned by this function (void).
+     */
     CallExpression(node) {
       const { callee, arguments: args } = node
 

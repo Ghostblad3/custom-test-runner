@@ -10,7 +10,12 @@ const factorySymbol = Symbol.for(factoryKey)
 export const virtualModules = Symbol.for('custom-test-runner.require-modules')
 const runtime = createRequire(import.meta.url)
 
-function asUrl(id: string) {
+/**
+ * Converts a resolved path or builtin specifier to its canonical URL.
+ * @param id Module identifier or specifier being processed.
+ * @returns The value returned by this function (string).
+ */
+function toModuleUrl(id: string) {
   return isBuiltin(id) ? `node:${id.replace(/^node:/, '')}` : pathToFileURL(id).href
 }
 
@@ -22,6 +27,12 @@ interface Rule {
   registration: string
 }
 
+/**
+ * Creates CommonJS mock registration, resolution, and lifecycle operations for a worker.
+ * @param root Project root directory used for resolving files.
+ * @param findManualMock Resolver used to locate a manual mock.
+ * @returns The value returned by this function ({ register(id: string, importer: string, entry?: MockEntry): void; actual: (id: string, importer: string) => unknown; reset(): void; close(): void; }).
+ */
 export function createCommonJsMocks(
   root: string,
   findManualMock: (root: string, id: string, actual: string, native?: boolean) => string | undefined,
@@ -39,7 +50,13 @@ export function createCommonJsMocks(
   const resolvedPaths = new Map<string, string>()
   const unresolvedPaths = new Map<string, unknown>()
 
-  function resolveOriginal(importer: string, id: string) {
+  /**
+   * Resolves a module from its importer, caching successful paths and supported misses.
+   * @param importer Module that requested the import or resolution.
+   * @param id Module identifier or specifier being processed.
+   * @returns The value returned by this function (string).
+   */
+  function resolveOriginalPath(importer: string, id: string) {
     // Node resolves from the importer's directory, so files in one directory share cache entries.
     const directory = dirname(importer.startsWith('file:') ? fileURLToPath(importer) : importer)
     const key = `${directory}\0${id}`
@@ -74,10 +91,16 @@ export function createCommonJsMocks(
     }
   }
 
-  function actual(id: string, importer: string): unknown {
+  /**
+   * Loads the real module while temporarily bypassing any registered mock.
+   * @param id Module identifier or specifier being processed.
+   * @param importer Module that requested the import or resolution.
+   * @returns The unknown produced by loadActualModule.
+   */
+  function loadActualModule(id: string, importer: string): unknown {
     const require = createRequire(importer)
-    const path = resolveOriginal(importer, id)
-    const url = asUrl(path)
+    const path = resolveOriginalPath(importer, id)
+    const url = toModuleUrl(path)
     const rule = rules.get(url)
 
     if (!rule) return require(path)
@@ -97,13 +120,18 @@ export function createCommonJsMocks(
     }
   }
 
-  function evaluate(url: string) {
+  /**
+   * Evaluates a registered factory, manual mock, or generated automock.
+   * @param url Module URL used for lookup or evaluation.
+   * @returns The value returned by this function (any).
+   */
+  function evaluateMock(url: string) {
     const rule = virtual.get(url)
 
     if (!rule) throw new Error(`Unknown CommonJS mock: ${url}`)
 
     const { entry, original, registration } = rule
-    const loadOriginal = () => actual(original, registration)
+    const loadOriginal = () => loadActualModule(original, registration)
 
     if (entry.factory) {
       const result = entry.factory(() => {
@@ -124,26 +152,49 @@ export function createCommonJsMocks(
     return manual ? createRequire(registration)(manual) : automock(loadOriginal(), entry.spy ?? false)
   }
 
-  function install() {
+  /**
+   * Installs Node module hooks once for this worker's registered mock rules.
+   * @returns Nothing.
+   */
+  function installRequireHook() {
     if (hook) return
 
-    Object.defineProperty(globalThis, factorySymbol, { configurable: true, value: evaluate })
+    Object.defineProperty(globalThis, factorySymbol, { configurable: true, value: evaluateMock })
     Object.defineProperty(globalThis, virtualModules, {
       configurable: true,
-      value: (url: string) => (virtual.has(url) ? () => evaluate(url) : undefined),
+      /**
+       * value.
+       * @param url Module URL used for lookup or evaluation.
+       * @returns Returns a value of type (() => any) | undefined.
+       */
+      value: (url: string) => (virtual.has(url) ? () => evaluateMock(url) : undefined),
     })
     hook = registerHooks({
+      /**
+       * Redirects a resolved CommonJS module to its registered mock.
+       * @param specifier Module specifier to resolve or import.
+       * @param context Assertion, VM, or runtime context used by the operation.
+       * @param nextResolve Next Node loader hook for resolving a module.
+       * @returns The value returned by this function (import("module").ResolveFnOutput).
+       */
       resolve(specifier, context, nextResolve) {
-        const result = nextResolve(specifier, context)
+        const resolved = nextResolve(specifier, context)
 
-        if (resolving || !context.conditions.includes('require') || bypass.has(result.url)) return result
+        if (resolving || !context.conditions.includes('require') || bypass.has(resolved.url)) return resolved
 
-        const rule = rules.get(result.url)
+        const rule = rules.get(resolved.url)
 
-        if (!rule) return result
+        if (!rule) return resolved
 
         return { url: pathToFileURL(rule.path).href, format: 'commonjs', shortCircuit: true }
       },
+      /**
+       * Supplies virtual CommonJS source that evaluates the selected mock.
+       * @param url Module URL used for lookup or evaluation.
+       * @param context Assertion, VM, or runtime context used by the operation.
+       * @param nextLoad Next Node loader hook for loading a module.
+       * @returns The value returned by this function (import("module").LoadFnOutput).
+       */
       load(url, context, nextLoad) {
         if (!virtual.has(url)) return nextLoad(url, context)
 
@@ -157,11 +208,18 @@ export function createCommonJsMocks(
   }
 
   return {
+    /**
+     * Registers or removes the CommonJS mock associated with a module ID.
+     * @param id Module identifier or specifier being processed.
+     * @param importer Module that requested the import or resolution.
+     * @param entry Suite or test entry being processed.
+     * @returns The value returned by this function (void).
+     */
     register(id: string, importer: string, entry?: MockEntry) {
       let original: string
 
       try {
-        original = resolveOriginal(importer, id)
+        original = resolveOriginalPath(importer, id)
       } catch (error) {
         // Vite can resolve inputs (such as aliases) that Node's require() cannot.
         // A subpath the package does not export for require() is still reachable as an ES module.
@@ -175,7 +233,7 @@ export function createCommonJsMocks(
         throw error
       }
 
-      const url = asUrl(original)
+      const url = toModuleUrl(original)
       const previous = rules.get(url)
 
       if (previous) {
@@ -192,9 +250,13 @@ export function createCommonJsMocks(
 
       rules.set(url, rule)
       virtual.set(pathToFileURL(path).href, rule)
-      install()
+      installRequireHook()
     },
-    actual,
+    actual: loadActualModule,
+    /**
+     * Clears registered rules and their cached mock modules.
+     * @returns Nothing.
+     */
     reset() {
       for (const rule of rules.values()) {
         delete runtime.cache[rule.path]
@@ -203,6 +265,10 @@ export function createCommonJsMocks(
       rules.clear()
       virtual.clear()
     },
+    /**
+     * Removes the Node hook and clears the worker's mock module cache.
+     * @returns Nothing.
+     */
     close() {
       for (const rule of rules.values()) delete runtime.cache[rule.path]
 

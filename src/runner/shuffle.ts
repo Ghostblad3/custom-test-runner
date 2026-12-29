@@ -1,4 +1,8 @@
-/** Seeded pseudo-random generator (mulberry32), so a shuffle can be replayed from its seed. Returns values in [0, 1). */
+/**
+ * Creates a seeded pseudo-random generator (mulberry32), so a shuffle can be replayed from its seed.
+ * @param seed Integer seed used to initialize the generator state.
+ * @returns A function that yields deterministic values in the range [0, 1).
+ */
 export function createRandom(seed: number): () => number {
   let state = seed >>> 0
 
@@ -14,7 +18,12 @@ export function createRandom(seed: number): () => number {
   }
 }
 
-/** Fisher-Yates shuffle in place. The same seed and input length always give the same order. */
+/**
+ * Fisher-Yates shuffle in place. The same random sequence and input length always give the same order.
+ * @param items Mutable array to reorder.
+ * @param random Source of values in the range [0, 1).
+ * @returns The same array after it has been shuffled.
+ */
 export function shuffleInPlace<T>(items: T[], random: () => number): T[] {
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(random() * (i + 1))

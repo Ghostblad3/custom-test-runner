@@ -5,7 +5,15 @@ import picomatch from 'picomatch'
 const defaultInclude = ['**/*.{test,spec}.{js,jsx,ts,tsx,mjs,mts,cjs,cts}']
 const defaultExclude = ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/coverage/**']
 
-/** Finds and sorts test paths after applying include, exclude, and positional filters. */
+/**
+ * Finds and sorts test paths after applying include, exclude, and positional filters.
+ * @param root Project root directory used for resolving files.
+ * @param include Patterns for selecting files.
+ * @param extraExclude Additional file patterns to exclude.
+ * @param filters Positional file or test filters.
+ * @param dir Directory to search.
+ * @returns The Promise<string[]> produced by discoverTestFiles.
+ */
 export async function discoverTestFiles(
   root: string,
   include: string | string[] | undefined,
@@ -21,6 +29,11 @@ export async function discoverTestFiles(
 
   for await (const path of glob(include ?? defaultInclude, {
     cwd: base,
+    /**
+     * exclude.
+     * @param entry Suite or test entry being processed.
+     * @returns Returns a value of type boolean.
+     */
     exclude: (entry) => {
       const rel = relative(root, resolve(base, entry)).replaceAll('\\', '/')
 
@@ -41,7 +54,12 @@ export async function discoverTestFiles(
   return files.sort()
 }
 
-/** Resolves setup-file paths relative to the test root unless already absolute. */
+/**
+ * Resolves setup-file paths relative to the test root unless already absolute.
+ * @param root Project root directory used for resolving files.
+ * @param setupFiles Setup file path or paths to resolve.
+ * @returns The string[] produced by resolveSetupFiles.
+ */
 export function resolveSetupFiles(root: string, setupFiles: string | string[] | undefined): string[] {
   return [setupFiles ?? []].flat().map((path) => (isAbsolute(path) ? path : resolve(root, path)))
 }
