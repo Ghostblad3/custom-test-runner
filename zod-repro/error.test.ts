@@ -374,7 +374,9 @@ test('detect issue with input fallback', () => {
     .refine(() => false, { message: 'always fails' })
     .refine(
       (val) => {
-        if (typeof val !== 'number') throw new Error();
+        if (typeof val !== 'number') {
+          throw new Error();
+        }
         return (val ^ 2) > 10;
       }, // should be number but it's a string
     );
@@ -1032,7 +1034,9 @@ describe('safeParse builds the error on first read', () => {
 
   test('result keeps its own keys and adds a non-enumerable issues', () => {
     const result = z.string().safeParse(1);
-    if (result.success) expect.unreachable();
+    if (result.success) {
+      expect.unreachable();
+    }
     expect(Object.keys(result)).toEqual(['success', 'error']);
     expect(result.issues).toEqual([expect.objectContaining({ code: 'invalid_type' })]);
     expect(Object.getOwnPropertyDescriptor(result, 'issues')).toMatchObject({ enumerable: false, writable: true });
@@ -1070,8 +1074,11 @@ describe('safeParse builds the error on first read', () => {
       refs.push(new Weak(input));
       const result = schema.safeParse(input);
       // half read the error, half replace it without ever reading; both have to release
-      if (i % 2) void result.error;
-      else (result as { error: z.core.$ZodError }).error = new z.ZodError([]);
+      if (i % 2) {
+        void result.error;
+      } else {
+        (result as { error: z.core.$ZodError }).error = new z.ZodError([]);
+      }
       results.push(result);
     }
     // the collector decides when it runs, so give it several passes; a retained input never clears no matter how many it gets

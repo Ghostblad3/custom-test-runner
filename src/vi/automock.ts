@@ -21,15 +21,24 @@ export function automock(module: unknown, spy: boolean, createMock: MockFactory)
    */
   function copyProperties(source: object, target: object, skip: (key: PropertyKey) => boolean): void {
     for (const key of Reflect.ownKeys(source)) {
-      if (skip(key)) continue;
+      if (skip(key)) {
+        continue;
+      }
 
       const descriptor = Object.getOwnPropertyDescriptor(source, key);
 
-      if (!descriptor) continue;
-      if ('value' in descriptor) descriptor.value = copy(descriptor.value);
-      else {
-        if (descriptor.get) descriptor.get = copy(descriptor.get) as () => unknown;
-        if (descriptor.set) descriptor.set = copy(descriptor.set) as (value: unknown) => void;
+      if (!descriptor) {
+        continue;
+      }
+      if ('value' in descriptor) {
+        descriptor.value = copy(descriptor.value);
+      } else {
+        if (descriptor.get) {
+          descriptor.get = copy(descriptor.get) as () => unknown;
+        }
+        if (descriptor.set) {
+          descriptor.set = copy(descriptor.set) as (value: unknown) => void;
+        }
       }
 
       Object.defineProperty(target, key, descriptor);
@@ -42,22 +51,33 @@ export function automock(module: unknown, spy: boolean, createMock: MockFactory)
    * @returns The unknown produced by copy.
    */
   function copy(sourceValue: unknown): unknown {
-    if ((typeof sourceValue !== 'object' || sourceValue === null) && typeof sourceValue !== 'function')
+    if ((typeof sourceValue !== 'object' || sourceValue === null) && typeof sourceValue !== 'function') {
       return sourceValue;
-    if (seen.has(sourceValue)) return seen.get(sourceValue);
-    if (typeof sourceValue === 'function') return copyFunction(sourceValue);
-    if (Array.isArray(sourceValue)) return spy ? sourceValue : [];
+    }
+    if (seen.has(sourceValue)) {
+      return seen.get(sourceValue);
+    }
+    if (typeof sourceValue === 'function') {
+      return copyFunction(sourceValue);
+    }
+    if (Array.isArray(sourceValue)) {
+      return spy ? sourceValue : [];
+    }
 
     const tag = Object.prototype.toString.call(sourceValue);
 
-    if (tag !== '[object Object]' && tag !== '[object Module]') return sourceValue;
+    if (tag !== '[object Object]' && tag !== '[object Module]') {
+      return sourceValue;
+    }
 
     const clone = Object.create(Object.getPrototypeOf(sourceValue));
 
     seen.set(sourceValue, clone);
 
     if (tag === '[object Module]') {
-      for (const [key, exported] of Object.entries(sourceValue)) Reflect.set(clone, key, copy(exported));
+      for (const [key, exported] of Object.entries(sourceValue)) {
+        Reflect.set(clone, key, copy(exported));
+      }
     } else {
       copyProperties(sourceValue, clone, () => false);
     }
@@ -100,7 +120,9 @@ export function automock(module: unknown, spy: boolean, createMock: MockFactory)
       ) {
         copyProperties(ancestor, prototype, (key) => keys.has(key));
 
-        for (const key of Reflect.ownKeys(ancestor)) keys.add(key);
+        for (const key of Reflect.ownKeys(ancestor)) {
+          keys.add(key);
+        }
       }
 
       Object.defineProperty(prototype, 'constructor', {

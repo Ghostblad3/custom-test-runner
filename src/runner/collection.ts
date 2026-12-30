@@ -33,7 +33,9 @@ export function collect(): Suite {
 
   const scope = taskScope.getStore();
 
-  if (!scope) throw new Error('Tests and hooks must be registered in a test file or setup file');
+  if (!scope) {
+    throw new Error('Tests and hooks must be registered in a test file or setup file');
+  }
 
   return scope;
 }

@@ -55,13 +55,17 @@ export function each(register: (name: string, body: Callback, timeout?: number) 
       rows = lines.map((line) => {
         const cells = line.split('|').map((cell) => cell.trim());
 
-        if (cells.length !== columns.length) throw new TypeError('Mismatched column count in .each table');
+        if (cells.length !== columns.length) {
+          throw new TypeError('Mismatched column count in .each table');
+        }
 
         return Object.fromEntries(
           columns.map((column, index) => {
             const value = cells[index].match(/^\0(\d+)\0$/);
 
-            if (!value) throw new TypeError(`Expected an interpolated value for .each column '${column}'`);
+            if (!value) {
+              throw new TypeError(`Expected an interpolated value for .each column '${column}'`);
+            }
 
             return [column, interpolated[Number(value[1])]];
           }),
@@ -94,9 +98,15 @@ export function formatTitle(template: string, values: Arguments, index: number):
   let placeholderIndex = 0;
 
   return template.replace(/%%|%[#$sdifjoOp]|[$][\w.]+/g, (token) => {
-    if (token === '%#') return String(index);
-    if (token === '%$') return String(index + 1);
-    if (token === '%%') return '%';
+    if (token === '%#') {
+      return String(index);
+    }
+    if (token === '%$') {
+      return String(index + 1);
+    }
+    if (token === '%%') {
+      return '%';
+    }
     if (token.startsWith('$')) {
       let value = first;
 
@@ -106,7 +116,9 @@ export function formatTitle(template: string, values: Arguments, index: number):
 
       return String(value);
     }
-    if (placeholderIndex === values.length) return token;
+    if (placeholderIndex === values.length) {
+      return token;
+    }
 
     return format(token === '%p' ? '%o' : token, values[placeholderIndex++]);
   });

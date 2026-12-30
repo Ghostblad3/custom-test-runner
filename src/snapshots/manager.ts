@@ -48,13 +48,16 @@ export async function configureSnapshots(file: string, update: boolean, vitestAl
   try {
     original = await readFile(path, 'utf8');
   } catch (error) {
-    if (!isMissingFileError(error)) throw error;
+    if (!isMissingFileError(error)) {
+      throw error;
+    }
   }
 
   const legacy = original.startsWith('// Vitest Snapshot ');
 
-  if (legacy && !vitestAlias && !update)
+  if (legacy && !vitestAlias && !update) {
     throw new Error(`Legacy snapshot file ${path}; run with --update to regenerate it`);
+  }
 
   const entries: unknown = original && !legacy ? JSON.parse(original) : {};
 
@@ -87,7 +90,9 @@ export async function configureSnapshots(file: string, update: boolean, vitestAl
 function getSnapshotContext() {
   const test = assertions.getStore();
 
-  if (!state || !test) throw new Error('Snapshots must be asserted inside a running test');
+  if (!state || !test) {
+    throw new Error('Snapshots must be asserted inside a running test');
+  }
 
   return { state, test };
 }
@@ -168,7 +173,9 @@ function snapshot(value: unknown, hint?: string, negate?: boolean) {
 export function snapshotCheckpoint(): (() => void) | undefined {
   const previous = state;
 
-  if (!previous) return;
+  if (!previous) {
+    return;
+  }
 
   const counters = new Map(previous.counters);
   const values = previous.update ? new Map(previous.values) : previous.values;
@@ -208,16 +215,22 @@ function inline(value: unknown, expected: string | undefined, method: string, ne
         .join('\n')
     : expected;
 
-  if (!state.update || negate || actual === trimmed) return createSnapshotResult(actual, trimmed, method);
+  if (!state.update || negate || actual === trimmed) {
+    return createSnapshotResult(actual, trimmed, method);
+  }
 
   for (const line of new Error().stack?.split('\n') ?? []) {
     const frame = line.match(/(?:\(|at )((?:file:\/\/|\/|[A-Za-z]:[\\/]).+?):(\d+):(\d+)\)?$/);
 
-    if (!frame) continue;
+    if (!frame) {
+      continue;
+    }
 
     const file = frame[1].startsWith('file://') ? fileURLToPath(frame[1]) : frame[1];
 
-    if (resolve(file) !== state.file) continue;
+    if (resolve(file) !== state.file) {
+      continue;
+    }
 
     state.inline.push({ line: Number(frame[2]), column: Number(frame[3]), method, value: actual });
 
@@ -248,13 +261,18 @@ function applyProperties(context: MatcherContext, actual: unknown, properties: o
       'asymmetricMatch' in expectedProperties &&
       typeof expectedProperties.asymmetricMatch === 'function'
     ) {
-      if (!expectedProperties.asymmetricMatch(value))
+      if (!expectedProperties.asymmetricMatch(value)) {
         throw new Error('Snapshot properties did not match received value');
+      }
 
       return expectedProperties;
     }
-    if (!value || typeof value !== 'object') throw new Error('Snapshot properties require an object value');
-    if (seen.has(value)) return seen.get(value);
+    if (!value || typeof value !== 'object') {
+      throw new Error('Snapshot properties require an object value');
+    }
+    if (seen.has(value)) {
+      return seen.get(value);
+    }
 
     const copy = Array.isArray(value) ? [...value] : { ...value };
 
@@ -263,8 +281,9 @@ function applyProperties(context: MatcherContext, actual: unknown, properties: o
     for (const [key, expected] of Object.entries(expectedProperties)) {
       const received = Reflect.get(value, key);
 
-      if (expected && typeof expected === 'object') Reflect.set(copy, key, mergeProperties(received, expected, seen));
-      else if (!Reflect.has(value, key) || !context.equals(expected, received)) {
+      if (expected && typeof expected === 'object') {
+        Reflect.set(copy, key, mergeProperties(received, expected, seen));
+      } else if (!Reflect.has(value, key) || !context.equals(expected, received)) {
         throw new Error(`Snapshot property '${key}' did not match received value`);
       }
     }
@@ -289,8 +308,12 @@ function thrown(context: MatcherContext, value: unknown) {
    */
   const snapshotError = (error: unknown) => (!state?.vitestAlias && error instanceof Error ? error.message : error);
 
-  if (context.promise === 'rejects') return snapshotError(value);
-  if (typeof value !== 'function') throw new TypeError('Expected a function or rejected promise');
+  if (context.promise === 'rejects') {
+    return snapshotError(value);
+  }
+  if (typeof value !== 'function') {
+    throw new TypeError('Expected a function or rejected promise');
+  }
 
   try {
     value();
@@ -311,7 +334,9 @@ export const snapshotMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toMatchSnapshot(this: MatcherContext, value: unknown, properties?: object | string, hint?: string) {
-    if (properties && typeof properties === 'object') value = applyProperties(this, value, properties);
+    if (properties && typeof properties === 'object') {
+      value = applyProperties(this, value, properties);
+    }
 
     return snapshot(value, typeof properties === 'string' ? properties : hint, this.isNot);
   },
@@ -324,7 +349,9 @@ export const snapshotMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toMatchInlineSnapshot(this: MatcherContext, value: unknown, properties?: object | string, expected?: string) {
-    if (properties && typeof properties === 'object') value = applyProperties(this, value, properties);
+    if (properties && typeof properties === 'object') {
+      value = applyProperties(this, value, properties);
+    }
 
     return inline(
       value,
@@ -368,7 +395,9 @@ export const snapshotMatchers = {
     if (state.update && !this.isNot) {
       const pending = state.files.get(file);
 
-      if (pending !== undefined && pending !== actual) throw new Error(`Conflicting file snapshot updates: ${file}`);
+      if (pending !== undefined && pending !== actual) {
+        throw new Error(`Conflicting file snapshot updates: ${file}`);
+      }
 
       state.files.set(file, actual);
 
@@ -380,7 +409,9 @@ export const snapshotMatchers = {
     try {
       expected = readFileSync(file, 'utf8');
     } catch (error) {
-      if (!isMissingFileError(error)) throw error;
+      if (!isMissingFileError(error)) {
+        throw error;
+      }
     }
 
     return createSnapshotResult(actual, expected, path);
@@ -389,8 +420,12 @@ export const snapshotMatchers = {
 
 /** Writes changed external, inline, and file snapshots to disk. */
 export async function saveSnapshots() {
-  if (!state?.update) return;
-  if (state.inline.length) await updateInline(state);
+  if (!state?.update) {
+    return;
+  }
+  if (state.inline.length) {
+    await updateInline(state);
+  }
   if (state.dirty) {
     const content = state.legacy
       ? `// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\n${[...state.values]

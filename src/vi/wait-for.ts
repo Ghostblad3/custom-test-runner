@@ -48,14 +48,18 @@ export function waitForResult<T>(
      */
     function check() {
       try {
-        if (advanceClock) advance(interval);
+        if (advanceClock) {
+          advance(interval);
+        }
       } catch (error) {
         reject(error);
 
         return;
       }
 
-      if (pending) return;
+      if (pending) {
+        return;
+      }
 
       pending = true;
 

@@ -81,7 +81,9 @@ export function resetAllMocks() {
 export function restoreAllMocks() {
   const pending = Array.from(restoreCallbacks);
 
-  for (let i = pending.length - 1; i >= 0; i--) pending[i]();
+  for (let i = pending.length - 1; i >= 0; i--) {
+    pending[i]();
+  }
 }
 
 /**
@@ -183,8 +185,11 @@ export function fn(implementation?: FunctionLike): FunctionLike {
   function configureImplementation(action: FunctionLike, once = false) {
     refreshAfterReset();
 
-    if (once) oneTimeImplementations.push(action);
-    else currentImplementation = action;
+    if (once) {
+      oneTimeImplementations.push(action);
+    } else {
+      currentImplementation = action;
+    }
 
     return mock;
   }
@@ -321,7 +326,9 @@ export function fn(implementation?: FunctionLike): FunctionLike {
       try {
         const callbackResult = callback();
 
-        if (types.isPromise(callbackResult)) return callbackResult.then(() => undefined).finally(restore);
+        if (types.isPromise(callbackResult)) {
+          return callbackResult.then(() => undefined).finally(restore);
+        }
       } catch (error) {
         restore();
 
@@ -375,12 +382,18 @@ export function spyOn(object: object, key: PropertyKey, access?: 'get' | 'set') 
     descriptor = Object.getOwnPropertyDescriptor(parent, key);
   }
 
-  if (!descriptor) throw new TypeError(`Property ${String(key)} does not exist`);
+  if (!descriptor) {
+    throw new TypeError(`Property ${String(key)} does not exist`);
+  }
 
   const original = access ? descriptor[access] : Reflect.get(object, key);
 
-  if (isMockFunction(original)) return original;
-  if (typeof original !== 'function') throw new TypeError(`Expected ${String(key)} to be a function`);
+  if (isMockFunction(original)) {
+    return original;
+  }
+  if (typeof original !== 'function') {
+    throw new TypeError(`Expected ${String(key)} to be a function`);
+  }
 
   /**
    * function.
@@ -405,8 +418,11 @@ export function spyOn(object: object, key: PropertyKey, access?: 'get' | 'set') 
 
     // A timer or another spy may already have replaced this property.
     if (installed?.[slot] === replacement) {
-      if (own) Object.defineProperty(object, key, { ...installed, [slot]: own[slot] });
-      else if (!Reflect.deleteProperty(object, key)) throw new TypeError(`Cannot restore ${String(key)}`);
+      if (own) {
+        Object.defineProperty(object, key, { ...installed, [slot]: own[slot] });
+      } else if (!Reflect.deleteProperty(object, key)) {
+        throw new TypeError(`Cannot restore ${String(key)}`);
+      }
     }
 
     restoreCallbacks.delete(restore);

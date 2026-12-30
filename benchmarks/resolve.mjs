@@ -20,12 +20,16 @@ function median(values) {
 }
 
 function measure(name, iterations, fn) {
-  for (let i = 0; i < 1000; i++) fn();
+  for (let i = 0; i < 1000; i++) {
+    fn();
+  }
 
   const samples = Array.from({ length: 11 });
   for (let sample = 0; sample < 11; sample++) {
     const start = performance.now();
-    for (let i = 0; i < iterations; i++) fn();
+    for (let i = 0; i < iterations; i++) {
+      fn();
+    }
     samples[sample] = ((performance.now() - start) * 1e6) / iterations;
   }
 
@@ -33,7 +37,9 @@ function measure(name, iterations, fn) {
 }
 
 function nodeAlias(specifier) {
-  if (specifier === 'vitest') return { url: new URL(`file://${indexFile}`).href, format: 'module', shortCircuit: true };
+  if (specifier === 'vitest') {
+    return { url: new URL(`file://${indexFile}`).href, format: 'module', shortCircuit: true };
+  }
   return undefined;
 }
 

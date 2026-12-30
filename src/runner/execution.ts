@@ -26,7 +26,9 @@ async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
   for (let i = 0, n = children.length; i < n; i++) {
     const entry = children[i];
 
-    if (entry.kind === 'suite') await collectSuites(entry, hookTimeout);
+    if (entry.kind === 'suite') {
+      await collectSuites(entry, hookTimeout);
+    }
   }
 }
 
@@ -39,7 +41,11 @@ async function collectSuites(suite: Suite, hookTimeout: number): Promise<void> {
 function shuffleSuites(suite: Suite, random: () => number): void {
   shuffleInPlace(suite.children, random);
 
-  for (const entry of suite.children) if (entry.kind === 'suite') shuffleSuites(entry, random);
+  for (const entry of suite.children) {
+    if (entry.kind === 'suite') {
+      shuffleSuites(entry, random);
+    }
+  }
 }
 
 /**
@@ -53,8 +59,11 @@ function collectTests(suite: Suite, tests: Task[] = []): Task[] {
   for (let i = 0, n = children.length; i < n; i++) {
     const entry = children[i];
 
-    if (entry.kind === 'test') tests.push(entry);
-    else collectTests(entry, tests);
+    if (entry.kind === 'test') {
+      tests.push(entry);
+    } else {
+      collectTests(entry, tests);
+    }
   }
 
   return tests;
@@ -74,10 +83,14 @@ function createTestStatusResolver(cases: Task[], pattern?: string) {
     const task = cases[i];
     const chain = lineage(task);
 
-    if (task.parent?.name) lineages.set(task, chain);
+    if (task.parent?.name) {
+      lineages.set(task, chain);
+    }
 
     for (let j = 0, length = chain.length; j < length; j++) {
-      if (chain[j].mode === 'only') hasOnly = true;
+      if (chain[j].mode === 'only') {
+        hasOnly = true;
+      }
     }
   }
 
@@ -92,15 +105,27 @@ function createTestStatusResolver(cases: Task[], pattern?: string) {
     for (let i = 0, n = chain.length; i < n; i++) {
       const mode = chain[i].mode;
 
-      if (mode === 'todo') hasTodo = true;
-      else if (mode === 'skip') hasSkip = true;
-      else if (mode === 'only') taskHasOnly = true;
+      if (mode === 'todo') {
+        hasTodo = true;
+      } else if (mode === 'skip') {
+        hasSkip = true;
+      } else if (mode === 'only') {
+        taskHasOnly = true;
+      }
     }
 
-    if (hasTodo) return 'todo';
-    if (hasSkip) return 'skipped';
-    if (hasOnly && !taskHasOnly) return 'skipped';
-    if (nameFilter && !nameFilter.test(fullName(task))) return 'skipped';
+    if (hasTodo) {
+      return 'todo';
+    }
+    if (hasSkip) {
+      return 'skipped';
+    }
+    if (hasOnly && !taskHasOnly) {
+      return 'skipped';
+    }
+    if (nameFilter && !nameFilter.test(fullName(task))) {
+      return 'skipped';
+    }
 
     return 'passed';
   };
@@ -181,7 +206,9 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
 
   await collectSuites(root, options.hookTimeout);
 
-  if (options.shuffle !== undefined) shuffleSuites(root, createRandom(options.shuffle));
+  if (options.shuffle !== undefined) {
+    shuffleSuites(root, createRandom(options.shuffle));
+  }
 
   const tests = collectTests(root);
   const { lineages, resolveStatus } = createTestStatusResolver(tests, options.name);
@@ -201,11 +228,15 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
     for (let i = 0, n = chain.length; i < n; i++) {
       const entry = chain[i];
 
-      if (isSuite(entry)) activeSuites.add(entry);
+      if (isSuite(entry)) {
+        activeSuites.add(entry);
+      }
     }
   }
 
-  if (runnableTests.size) activeSuites.add(root);
+  if (runnableTests.size) {
+    activeSuites.add(root);
+  }
 
   const results: TestResult[] = [];
 

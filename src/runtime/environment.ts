@@ -70,8 +70,11 @@ function bridgeAbortSignals(window: DOMWindow) {
 
         compatible = controller.signal;
 
-        if (signal.aborted) controller.abort(signal.reason);
-        else signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+        if (signal.aborted) {
+          controller.abort(signal.reason);
+        } else {
+          signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+        }
 
         signals.set(signal, compatible);
       }
@@ -100,7 +103,9 @@ function resolveEnvironment(root: string, environment: string): string {
     try {
       return pathToFileURL(createRequire(from).resolve(environment)).href;
     } catch (error) {
-      if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) throw error;
+      if (!(error instanceof Error && 'code' in error && error.code === 'MODULE_NOT_FOUND')) {
+        throw error;
+      }
     }
   }
 
@@ -141,7 +146,9 @@ async function importEnvironment(root: string, environment: Environment, bundle?
  * @returns Nothing.
  */
 export function preloadEnvironment(root: string, environment: Environment): void {
-  if (environment === 'node') return;
+  if (environment === 'node') {
+    return;
+  }
 
   // Preloading is speculative; normal setup reports any environment load failure.
   void importEnvironment(root, environment).catch(() => {});
@@ -156,7 +163,9 @@ export function preloadEnvironment(root: string, environment: Environment): void
 export async function setupEnvironment(options: WorkerOptions, target: typeof globalThis = globalThis) {
   const { environment, environmentOptions, root } = options;
 
-  if (environment === 'node') return () => {};
+  if (environment === 'node') {
+    return () => {};
+  }
 
   // Node creates MessageEvent lazily, on the first BroadcastChannel message, and it extends whatever global Event
   // exists at that moment. Touching it here, before the DOM Event is installed below, keeps Node's own Event class.
@@ -197,7 +206,9 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
   function define(key: string, descriptor: PropertyDescriptor) {
     const previousDescriptor = Object.getOwnPropertyDescriptor(target, key);
 
-    if (previousDescriptor && !previousDescriptor.configurable) return;
+    if (previousDescriptor && !previousDescriptor.configurable) {
+      return;
+    }
 
     previous.set(key, previousDescriptor);
     Object.defineProperty(target, key, { configurable: true, ...descriptor });
@@ -205,22 +216,32 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
 
   try {
     // jsdom creates event timestamps in the worker realm, outside the file's fake clock.
-    if (bridgeClock) Date.now = () => target.Date.now();
+    if (bridgeClock) {
+      Date.now = () => target.Date.now();
+    }
 
     const testWindow = options.vitestAlias ? target : window;
     const windowKeys = ['window', 'self', 'top', 'parent'];
 
-    for (let i = 0; i < 4; i++) define(windowKeys[i], { value: testWindow, writable: true });
+    for (let i = 0; i < 4; i++) {
+      define(windowKeys[i], { value: testWindow, writable: true });
+    }
 
     const keys = new Set<string>();
 
     for (let object = window; object && object !== Object.prototype; object = Object.getPrototypeOf(object)) {
-      for (const key of Object.getOwnPropertyNames(object)) keys.add(key);
+      for (const key of Object.getOwnPropertyNames(object)) {
+        keys.add(key);
+      }
     }
 
     for (const key of keys) {
-      if (nativeFetch && nativeFetchGlobals.has(key) && key in target) continue;
-      if (excludedWindowGlobals.has(key) || (key in target && !windowPreferredGlobals.has(key))) continue;
+      if (nativeFetch && nativeFetchGlobals.has(key) && key in target) {
+        continue;
+      }
+      if (excludedWindowGlobals.has(key) || (key in target && !windowPreferredGlobals.has(key))) {
+        continue;
+      }
 
       define(key, {
         get: () => {
@@ -254,13 +275,18 @@ export async function setupEnvironment(options: WorkerOptions, target: typeof gl
     try {
       window.close();
     } finally {
-      if (bridgeClock) Date.now = hostNow;
+      if (bridgeClock) {
+        Date.now = hostNow;
+      }
 
       restoreEvents?.();
 
       for (const [key, descriptor] of previous) {
-        if (descriptor) Object.defineProperty(target, key, descriptor);
-        else Reflect.deleteProperty(target, key);
+        if (descriptor) {
+          Object.defineProperty(target, key, descriptor);
+        } else {
+          Reflect.deleteProperty(target, key);
+        }
       }
     }
   }

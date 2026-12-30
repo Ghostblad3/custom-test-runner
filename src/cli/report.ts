@@ -39,13 +39,20 @@ export function reportResults(root: string, files: string[], results: TestResult
       counts[result.status]++;
       const line = `${result.status} ${file} > ${result.name}\n`;
 
-      if (result.errors) emit(`${line}${result.errors.join('\n')}\n`, true);
-      else emit(line, false);
+      if (result.errors) {
+        emit(`${line}${result.errors.join('\n')}\n`, true);
+      } else {
+        emit(line, false);
+      }
     }
   }
 
   emit(`${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped, ${counts.todo} todo\n`, false);
-  if (run) (runIsErr ? process.stderr : process.stdout).write(run);
+  if (run) {
+    (runIsErr ? process.stderr : process.stdout).write(run);
+  }
 
-  if (counts.failed) process.exitCode = 1;
+  if (counts.failed) {
+    process.exitCode = 1;
+  }
 }

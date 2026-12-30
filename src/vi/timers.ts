@@ -19,7 +19,9 @@ let timersPatchNodeBuiltins = false;
  * @throws If fake timers are not enabled.
  */
 function clock(): Clock {
-  if (!timers) throw new Error('Fake timers are not enabled. Call vi.useFakeTimers() first.');
+  if (!timers) {
+    throw new Error('Fake timers are not enabled. Call vi.useFakeTimers() first.');
+  }
 
   return timers;
 }
@@ -48,7 +50,9 @@ export function createTimerApi() {
       if (!timers) {
         const { toFake, toNotFake, fakeNodeBuiltins = false, now = realDate.now(), ...rest } = options ?? {};
 
-        if (toFake && toNotFake) throw new TypeError('toFake and toNotFake cannot be used together');
+        if (toFake && toNotFake) {
+          throw new TypeError('toFake and toNotFake cannot be used together');
+        }
 
         const timerConfig = toFake
           ? { ...rest, now, toFake }
@@ -63,7 +67,9 @@ export function createTimerApi() {
         timers = installTimers(timerConfig);
         timersPatchNodeBuiltins = fakeNodeBuiltins;
 
-        if (timersPatchNodeBuiltins) syncBuiltinESMExports();
+        if (timersPatchNodeBuiltins) {
+          syncBuiltinESMExports();
+        }
       }
     },
     /**
@@ -74,7 +80,9 @@ export function createTimerApi() {
       timers?.uninstall();
       timers = undefined;
 
-      if (timersPatchNodeBuiltins) syncBuiltinESMExports();
+      if (timersPatchNodeBuiltins) {
+        syncBuiltinESMExports();
+      }
 
       timersPatchNodeBuiltins = false;
     },

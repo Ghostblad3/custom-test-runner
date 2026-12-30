@@ -6,7 +6,9 @@ import type { Entry } from './types.js';
  * @returns Entries from the outermost named parent through `entry`.
  */
 export function lineage(entry: Entry): Entry[] {
-  if (!entry.parent?.name) return [entry];
+  if (!entry.parent?.name) {
+    return [entry];
+  }
 
   const entries: Entry[] = [];
   let current: Entry | undefined = entry;

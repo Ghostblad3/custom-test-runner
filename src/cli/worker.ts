@@ -50,7 +50,9 @@ const stats = process.env.CTR_WORKER_STATS
       transportBytes: 0,
     }
   : undefined;
-if (stats) process.once('exit', () => console.error(`[ctr-worker-stats] ${JSON.stringify(stats)}`));
+if (stats) {
+  process.once('exit', () => console.error(`[ctr-worker-stats] ${JSON.stringify(stats)}`));
+}
 
 /**
  * has code.
@@ -97,8 +99,12 @@ export function createFileWorker(
    * @returns The Promise<WorkerCompletion> produced by send.
    */
   function send(command: WorkerCommand): Promise<WorkerCompletion> {
-    if (failure) return Promise.reject(failure);
-    if (pending) throw new Error('Test worker already has a pending request');
+    if (failure) {
+      return Promise.reject(failure);
+    }
+    if (pending) {
+      throw new Error('Test worker already has a pending request');
+    }
 
     return new Promise<WorkerCompletion>((resolve, reject) => {
       pending = { resolve, reject };
@@ -117,26 +123,36 @@ export function createFileWorker(
    * @returns The FetchResult produced by relay.
    */
   function relay(fetchResult: FetchResult): FetchResult {
-    if ('file' in fetchResult && fetchResult.file?.replaceAll('\\', '/') === runtimePath)
+    if ('file' in fetchResult && fetchResult.file?.replaceAll('\\', '/') === runtimePath) {
       return { externalize: runtimeUrl.href, type: 'module' };
-    if ('file' in fetchResult && fetchResult.file && /\.(?:cjs|cts)$/.test(fetchResult.file))
+    }
+    if ('file' in fetchResult && fetchResult.file && /\.(?:cjs|cts)$/.test(fetchResult.file)) {
       return { externalize: pathToFileURL(fetchResult.file).href, type: 'commonjs' };
-    if (!('code' in fetchResult) || fetchResult.code == null) return fetchResult;
+    }
+    if (!('code' in fetchResult) || fetchResult.code == null) {
+      return fetchResult;
+    }
 
     let relayed = fetchResult;
     const rewrittenCode = rewriteHoists(fetchResult.code, fetchResult.id);
 
-    if (rewrittenCode !== fetchResult.code) relayed = { ...fetchResult, code: rewrittenCode };
+    if (rewrittenCode !== fetchResult.code) {
+      relayed = { ...fetchResult, code: rewrittenCode };
+    }
     // EXPERIMENT (CTR_DROP_INLINE_MAPS=1): strip the inline source map from the relayed code.
     if (dropInlineMaps) {
       const mapStart = relayed.code.lastIndexOf('//# sourceMappingURL=data:');
-      if (mapStart >= 0) relayed = { ...relayed, code: relayed.code.slice(0, mapStart) };
+      if (mapStart >= 0) {
+        relayed = { ...relayed, code: relayed.code.slice(0, mapStart) };
+      }
     }
     if (stats) {
       stats.fetches++;
       stats.fetchBytes += relayed.code.length;
       const mapStart = relayed.code.lastIndexOf('//# sourceMappingURL=data:');
-      if (mapStart >= 0) stats.inlineMapBytes += relayed.code.length - mapStart;
+      if (mapStart >= 0) {
+        stats.inlineMapBytes += relayed.code.length - mapStart;
+      }
     }
 
     return relayed;
@@ -154,11 +170,15 @@ export function createFileWorker(
     const key = resolveKey(id, importer);
     let resolvedLookups = resolvedIds.get(environment);
 
-    if (!resolvedLookups) resolvedIds.set(environment, (resolvedLookups = new Map()));
+    if (!resolvedLookups) {
+      resolvedIds.set(environment, (resolvedLookups = new Map()));
+    }
     const known = resolvedLookups.get(key);
 
     if (known) {
-      if (stats) stats.resolveHits++;
+      if (stats) {
+        stats.resolveHits++;
+      }
 
       return known;
     }
@@ -197,17 +217,23 @@ export function createFileWorker(
       const urls: [string, string][] = [];
 
       for (const parent of frontier) {
-        if (!hasCode(parent)) continue;
+        if (!hasCode(parent)) {
+          continue;
+        }
         const importer = parent.file || parent.id;
 
         const specifiers = new Set<string>();
 
-        for (const match of parent.code.matchAll(importSpecifier)) specifiers.add(match[1]);
+        for (const match of parent.code.matchAll(importSpecifier)) {
+          specifiers.add(match[1]);
+        }
 
         for (const id of specifiers) {
           const key = resolveKey(id, importer);
 
-          if (sentResolutions.has(key)) continue;
+          if (sentResolutions.has(key)) {
+            continue;
+          }
           sentResolutions.add(key);
           resolving.push(
             resolveLookup(id, importer).then(
@@ -223,10 +249,16 @@ export function createFileWorker(
 
         const node = environment.moduleGraph.getModuleById(parent.id);
 
-        if (!node) continue;
+        if (!node) {
+          continue;
+        }
         for (const child of node.importedModules) {
-          if (urls.length >= budget) break;
-          if (!child.url.startsWith('/') || sent.has(child.url)) continue;
+          if (urls.length >= budget) {
+            break;
+          }
+          if (!child.url.startsWith('/') || sent.has(child.url)) {
+            continue;
+          }
           sent.add(child.url);
           urls.push([child.url, parent.id]);
         }
@@ -252,8 +284,14 @@ export function createFileWorker(
       );
 
       frontier = [];
-      for (const [, value] of entries) if (hasCode(value)) frontier.push(value);
-      if ((!entries.length && !resolutions.length) || closed || failure) continue;
+      for (const [, value] of entries) {
+        if (hasCode(value)) {
+          frontier.push(value);
+        }
+      }
+      if ((!entries.length && !resolutions.length) || closed || failure) {
+        continue;
+      }
       const message = { kind: 'prefetch', entries, resolutions } as const;
       if (stats) {
         stats.prefetched += entries.length + resolutions.length;
@@ -283,12 +321,16 @@ export function createFileWorker(
       const key = `${message.importer ?? ''}\0${message.id}`;
       let known = fallbackIds.get(environment);
 
-      if (!known) fallbackIds.set(environment, (known = new Map()));
+      if (!known) {
+        fallbackIds.set(environment, (known = new Map()));
+      }
       const cachedId = known.get(key);
 
       if (cachedId !== undefined) {
         // Skip the fetch that is known to fail for this importer and id.
-        if (stats) stats.fallbackCacheHits++;
+        if (stats) {
+          stats.fallbackCacheHits++;
+        }
         value = await environment.fetchModule(cachedId, message.importer, message.options);
       } else {
         try {
@@ -301,7 +343,9 @@ export function createFileWorker(
           const resolved = /^(\.{1,2}\/|\/|file:|\0|[a-zA-Z]:[\\/])/.test(message.id)
             ? undefined
             : await environment.pluginContainer.resolveId(message.id, message.importer);
-          if (!resolved?.id || resolved.id === message.id) throw error;
+          if (!resolved?.id || resolved.id === message.id) {
+            throw error;
+          }
           // Vite treats `/@id/...` as a plugin id, so virtual ids (including \0 ones) are fetched in that form.
           const fetchId = isAbsolute(resolved.id) ? resolved.id : `/@id/${resolved.id.replaceAll('\0', '__x00__')}`;
           known.set(key, fetchId);
@@ -339,19 +383,29 @@ export function createFileWorker(
       let value: FetchResult | string | undefined;
 
       if (message.kind === 'fetch') {
-        if (stats) stats.fetchMsgs++;
-        if (message.id.startsWith('/')) sent.add(message.id);
+        if (stats) {
+          stats.fetchMsgs++;
+        }
+        if (message.id.startsWith('/')) {
+          sent.add(message.id);
+        }
         value = await fetchModule(message);
-        if (stats && 'externalize' in value) stats.externalized++;
+        if (stats && 'externalize' in value) {
+          stats.externalized++;
+        }
         prefetchFrom = { options: message.options, value };
       } else {
-        if (stats) stats.resolveMsgs++;
+        if (stats) {
+          stats.resolveMsgs++;
+        }
         value = await resolveLookup(message.id, message.importer);
       }
       if (value === undefined && message.kind === 'resolve') {
         throw new Error(`Cannot resolve "${message.id}" from "${message.importer}"`);
       }
-      if (value === undefined) throw new Error(`Cannot load "${message.id}"`);
+      if (value === undefined) {
+        throw new Error(`Cannot load "${message.id}"`);
+      }
 
       response = { kind: 'response', sequence: message.sequence, value };
     } catch (error) {
@@ -361,10 +415,14 @@ export function createFileWorker(
     if (!closed && !failure) {
       const started = stats ? performance.now() : 0;
 
-      if (stats) stats.transportBytes += serialize(response).byteLength;
+      if (stats) {
+        stats.transportBytes += serialize(response).byteLength;
+      }
       worker.postMessage(response);
       // Prefetching is opportunistic and must not hold up the response; failures are safe to ignore.
-      if (prefetchFrom) void prefetchImports(prefetchFrom.options, prefetchFrom.value).catch(() => {});
+      if (prefetchFrom) {
+        void prefetchImports(prefetchFrom.options, prefetchFrom.value).catch(() => {});
+      }
       if (stats) {
         stats.postCount++;
         stats.postMs += performance.now() - started;
@@ -379,7 +437,9 @@ export function createFileWorker(
   worker.postMessage({ kind: 'init', options });
   worker.on('error', fail);
   worker.on('exit', (code) => {
-    if (!closed && !failure) fail(new Error(`Test worker exited before completing its request (${code})`));
+    if (!closed && !failure) {
+      fail(new Error(`Test worker exited before completing its request (${code})`));
+    }
   });
 
   return {
@@ -392,13 +452,17 @@ export function createFileWorker(
     async run(file: string) {
       const result = await send({ kind: 'run', file });
 
-      if (result.kind !== 'result') throw new Error(`Worker closed before reporting tests: ${file}`);
+      if (result.kind !== 'result') {
+        throw new Error(`Worker closed before reporting tests: ${file}`);
+      }
 
       return result;
     },
     async close() {
       try {
-        if (!failure && !closed) await send({ kind: 'close' });
+        if (!failure && !closed) {
+          await send({ kind: 'close' });
+        }
       } finally {
         await worker.terminate();
       }

@@ -65,11 +65,15 @@ export async function buildDomBundle(root: string, environment: BundledEnvironme
   try {
     const entry = resolveEnvironmentEntry(root, environment);
 
-    if (!entry) return;
+    if (!entry) {
+      return;
+    }
 
     const file = getBundleCachePath(entry, environment);
 
-    if (existsSync(file)) return;
+    if (existsSync(file)) {
+      return;
+    }
 
     const { build } = await import('rolldown');
     const temp = `${file}.${process.pid}.tmp`;
@@ -93,7 +97,9 @@ export async function buildDomBundle(root: string, environment: BundledEnvironme
                  * @returns The value returned by this function (string | undefined).
                  */
                 transform(code, id) {
-                  if (!id.includes('/jsdom/') || !/__dirname|require\.resolve\(/.test(code)) return;
+                  if (!id.includes('/jsdom/') || !/__dirname|require\.resolve\(/.test(code)) {
+                    return;
+                  }
 
                   const dir = JSON.stringify(dirname(id));
 

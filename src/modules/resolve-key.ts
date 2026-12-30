@@ -11,7 +11,9 @@
 export function resolveKey(id: string, importer: string | undefined): string {
   const from = importer ?? '';
 
-  if (id.startsWith('/') || id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(id)) return `\0abs\0${id}`;
+  if (id.startsWith('/') || id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(id)) {
+    return `\0abs\0${id}`;
+  }
 
   const bare = !/^[./\\\0]|[:\0]/.test(id);
 

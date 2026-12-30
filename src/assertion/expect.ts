@@ -61,7 +61,9 @@ type RuntimeExpect = {
  * @returns The value returned by this function (unknown).
  */
 function customMessage(error: unknown, message?: string) {
-  if (message === undefined || !(error instanceof Error)) return error;
+  if (message === undefined || !(error instanceof Error)) {
+    return error;
+  }
 
   return new Error(message, { cause: error });
 }
@@ -110,8 +112,12 @@ function createAssertionProxy(value: unknown, soft: boolean, message?: string) {
     const detail = customMessage(error, message);
     const context = assertions.getStore();
 
-    if (!soft) throw detail;
-    if (!context) throw new Error('expect.soft must be used inside a running test', { cause: detail });
+    if (!soft) {
+      throw detail;
+    }
+    if (!context) {
+      throw new Error('expect.soft must be used inside a running test', { cause: detail });
+    }
 
     context.softErrors.push(detail);
   }
@@ -125,11 +131,15 @@ function createAssertionProxy(value: unknown, soft: boolean, message?: string) {
     try {
       const result = action();
 
-      if (!(result instanceof Promise)) return result;
+      if (!(result instanceof Promise)) {
+        return result;
+      }
 
       const pending = result.catch(handleFailure);
 
-      if (soft) assertions.getStore()?.pending.push(pending);
+      if (soft) {
+        assertions.getStore()?.pending.push(pending);
+      }
 
       return pending;
     } catch (error) {
@@ -154,25 +164,32 @@ function createAssertionProxy(value: unknown, soft: boolean, message?: string) {
          * @returns The value returned by this function (object | undefined).
          */
         get(_, prop) {
-          if (prop === 'then') return undefined;
-          if (prop === 'not') return asyncChain(mode, !negate);
+          if (prop === 'then') {
+            return undefined;
+          }
+          if (prop === 'not') {
+            return asyncChain(mode, !negate);
+          }
 
           return (...args: unknown[]) =>
             runAssertion(async () => {
               const input = mode === 'rejects' && typeof value === 'function' ? value() : value;
 
-              if (!input || typeof input.then !== 'function') throw new TypeError(`Expected a promise for .${mode}`);
+              if (!input || typeof input.then !== 'function') {
+                throw new TypeError(`Expected a promise for .${mode}`);
+              }
 
               const outcome = await Promise.resolve(input).then(
                 (received) => ({ mode: 'resolves', received }),
                 (received) => ({ mode: 'rejects', received }),
               );
 
-              if (outcome.mode !== mode)
+              if (outcome.mode !== mode) {
                 throw new Error(
                   `Expected promise to ${mode.slice(0, -1)} but it ${mode === 'rejects' ? 'resolved' : 'rejected'}`,
                   { cause: outcome.received },
                 );
+              }
 
               return invokeMatcher(String(resolveMatcherName(prop)), outcome.received, args, negate, mode);
             });
@@ -195,8 +212,12 @@ function createAssertionProxy(value: unknown, soft: boolean, message?: string) {
        * @returns The value returned by this function (unknown).
        */
       get(target, key) {
-        if (key === 'then') return undefined;
-        if (key === 'resolves' || key === 'rejects') return asyncChain(key);
+        if (key === 'then') {
+          return undefined;
+        }
+        if (key === 'resolves' || key === 'rejects') {
+          return asyncChain(key);
+        }
         if (key === 'not') {
           const inverse = chaiExpect(value);
 
@@ -260,8 +281,12 @@ function poll(callback: () => unknown, options: PollOptions = {}) {
          * @returns The value returned by this function (object | undefined).
          */
         get(_, key) {
-          if (key === 'not') return proxy(!negate);
-          if (key === 'then') return undefined;
+          if (key === 'not') {
+            return proxy(!negate);
+          }
+          if (key === 'then') {
+            return undefined;
+          }
 
           key = resolveMatcherName(key);
 
@@ -329,7 +354,9 @@ const staticMethods = {
       asymmetricMatch(value: unknown) {
         const validation = schema['~standard'].validate(value);
 
-        if (validation instanceof Promise) throw new Error('schemaMatching requires a synchronous validator');
+        if (validation instanceof Promise) {
+          throw new Error('schemaMatching requires a synchronous validator');
+        }
 
         return !!validation && typeof validation === 'object' && !('issues' in validation && validation.issues);
       },

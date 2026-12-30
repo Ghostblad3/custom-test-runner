@@ -9,11 +9,15 @@ import { promisify } from 'node:util';
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const vitest = process.env.BASELINE_VITEST;
-if (!vitest) throw new Error('Set BASELINE_VITEST to Vitest’s CLI in a separate checkout');
+if (!vitest) {
+  throw new Error('Set BASELINE_VITEST to Vitest’s CLI in a separate checkout');
+}
 const baseline = resolve(vitest);
 const custom = join(root, 'dist', 'cli.js');
 const runs = Number(process.env.BENCH_RUNS ?? 7);
-if (!Number.isSafeInteger(runs) || runs < 3) throw new Error('BENCH_RUNS must be an integer >= 3');
+if (!Number.isSafeInteger(runs) || runs < 3) {
+  throw new Error('BENCH_RUNS must be an integer >= 3');
+}
 const workers = 2;
 const env = { ...process.env, NO_COLOR: '1', CI: 'true' };
 const workspace = await mkdtemp(join(tmpdir(), 'custom-test-benchmark-'));
@@ -73,7 +77,9 @@ async function createSuite(
 
 async function measure(cli: string, cwd: string, count: number): Promise<number> {
   const args = ['run'];
-  if (cli === baseline) args.push('--reporter=verbose');
+  if (cli === baseline) {
+    args.push('--reporter=verbose');
+  }
   const start = performance.now();
   const { stdout, stderr } = await exec(process.execPath, [cli, ...args], { cwd, env });
   const elapsed = performance.now() - start;
@@ -114,7 +120,9 @@ try {
     const a = async () => customSamples.push(await measure(custom, customProject, count));
     const b = async () => baselineSamples.push(await measure(baseline, baselineProject, count));
     for (let i = 0; i < runs; i++) {
-      for (const measureVersion of i % 2 ? [b, a] : [a, b]) await measureVersion();
+      for (const measureVersion of i % 2 ? [b, a] : [a, b]) {
+        await measureVersion();
+      }
     }
     const candidate = stats(customSamples);
     const reference = stats(baselineSamples);
@@ -122,7 +130,9 @@ try {
     const summary = ({ median, min, max }: { median: number; min: number; max: number }) =>
       `${median.toFixed(1)} ms [${min.toFixed(1)}–${max.toFixed(1)}]`;
     console.log(`${label}: custom ${summary(candidate)}; baseline ${summary(reference)}; ${pass ? 'PASS' : 'FAIL'}`);
-    if (!pass) process.exitCode = 1;
+    if (!pass) {
+      process.exitCode = 1;
+    }
   }
 } finally {
   await rm(workspace, { recursive: true, force: true });

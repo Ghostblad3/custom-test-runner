@@ -76,7 +76,9 @@ export function createModuleLoader(
   const getRequireForFile = (file: string) => {
     let cachedRequire = requireByFile.get(file);
 
-    if (!cachedRequire) requireByFile.set(file, (cachedRequire = createRequire(file)));
+    if (!cachedRequire) {
+      requireByFile.set(file, (cachedRequire = createRequire(file)));
+    }
 
     return cachedRequire;
   };
@@ -106,7 +108,9 @@ export function createModuleLoader(
 
     if (!resolution) {
       resolution = request({ kind: 'resolve', id, importer }).then((path) => {
-        if (typeof path !== 'string') throw new Error(`Unexpected resolution for ${id}`);
+        if (typeof path !== 'string') {
+          throw new Error(`Unexpected resolution for ${id}`);
+        }
 
         return normalizeModuleId(path);
       });
@@ -118,11 +122,17 @@ export function createModuleLoader(
 
   /** Applies queued mock registration changes before an import observes the registry. */
   async function flushMockOperations() {
-    if (mockFlushInProgress) await mockFlushInProgress;
-    if (!pendingMockOperations.length) return;
+    if (mockFlushInProgress) {
+      await mockFlushInProgress;
+    }
+    if (!pendingMockOperations.length) {
+      return;
+    }
 
     mockFlushInProgress = (async () => {
-      while (pendingMockOperations.length) await pendingMockOperations.shift()?.();
+      while (pendingMockOperations.length) {
+        await pendingMockOperations.shift()?.();
+      }
     })();
 
     try {
@@ -141,7 +151,9 @@ export function createModuleLoader(
   function importOriginalModule<T>(id: string, importer: string): Promise<T> {
     const dynamicImport = dynamicImportsByModule.get(normalizeModuleId(importer));
 
-    if (!dynamicImport) throw new Error(`No module context for ${importer}`);
+    if (!dynamicImport) {
+      throw new Error(`No module context for ${importer}`);
+    }
 
     return dynamicImport(id) as Promise<T>;
   }
@@ -154,11 +166,15 @@ export function createModuleLoader(
    */
   function evaluateMock(entry: MockEntry, load: () => Promise<Module>) {
     return (entry.result ??= Promise.resolve().then(async () => {
-      if (entry.factory) return entry.factory(load);
+      if (entry.factory) {
+        return entry.factory(load);
+      }
 
       const manual = manualMockPaths.get(entry);
 
-      if (manual) return runner.import(manual);
+      if (manual) {
+        return runner.import(manual);
+      }
 
       return automock(await load(), entry.spy ?? false);
     }));
@@ -175,7 +191,9 @@ export function createModuleLoader(
     if (!entry.factory && !entry.spy) {
       const manual = findMock(root, id, key);
 
-      if (manual) manualMockPaths.set(entry, manual);
+      if (manual) {
+        manualMockPaths.set(entry, manual);
+      }
     }
 
     mockRegistry.set(key, entry);
@@ -192,7 +210,9 @@ export function createModuleLoader(
     try {
       return await resolve(id, importer);
     } catch (error) {
-      if (!id.startsWith('.')) throw error;
+      if (!id.startsWith('.')) {
+        throw error;
+      }
 
       return resolvePath(dirname(normalizeModuleId(importer)), id);
     }
@@ -206,16 +226,24 @@ export function createModuleLoader(
    * @returns The value returned by this function (Promise<T>).
    */
   async function importWithMocks<T>(id: string, importer: string, real: () => Promise<T>) {
-    if (pendingMockOperations.length || mockFlushInProgress) await flushMockOperations();
-    if (!mockRegistry.size || id === 'custom-test-runner') return real();
+    if (pendingMockOperations.length || mockFlushInProgress) {
+      await flushMockOperations();
+    }
+    if (!mockRegistry.size || id === 'custom-test-runner') {
+      return real();
+    }
 
     const entry = mockRegistry.get(await resolveMockKey(id, importer));
 
-    if (!entry) return real();
+    if (!entry) {
+      return real();
+    }
 
     const mock = await evaluateMock(entry, () => real() as Promise<Module>);
 
-    if (typeof mock !== 'object' || mock === null) throw new TypeError(`Mock for ${id} must return an object`);
+    if (typeof mock !== 'object' || mock === null) {
+      throw new TypeError(`Mock for ${id} must return an object`);
+    }
 
     return mock as T;
   }
@@ -302,8 +330,9 @@ export function createModuleLoader(
      * @returns The value returned by this function (Promise<{ result: (string | { type: string; source: string; flags: string; })[]; } | { result: string | FetchResult; }>).
      */
     async invoke(payload) {
-      if (payload.type !== 'custom' || payload.event !== 'vite:invoke')
+      if (payload.type !== 'custom' || payload.event !== 'vite:invoke') {
         throw new Error('Unexpected Vite transport payload');
+      }
 
       const { name, data } = payload.data;
 
@@ -335,8 +364,11 @@ export function createModuleLoader(
       pendingMockOperations.push(async () => {
         const key = await resolveMockKey(id, importer);
 
-        if (entry) registerEsmMock(id, key, entry);
-        else mockRegistry.delete(key);
+        if (entry) {
+          registerEsmMock(id, key, entry);
+        } else {
+          mockRegistry.delete(key);
+        }
       });
     },
     actual: importOriginalModule,
@@ -387,10 +419,14 @@ export function createModuleLoader(
      * @returns Nothing.
      */
     end() {
-      if (!mockedInFile) return;
+      if (!mockedInFile) {
+        return;
+      }
 
       for (const [id, module] of runner.evaluatedModules.idToModuleMap) {
-        if (!baselineModuleIds.has(id)) runner.evaluatedModules.invalidateModule(module);
+        if (!baselineModuleIds.has(id)) {
+          runner.evaluatedModules.invalidateModule(module);
+        }
       }
       mockRegistry.clear();
       pendingMockOperations.length = 0;
@@ -422,11 +458,12 @@ export function createModuleLoader(
       await runner.import(path);
     },
     async close() {
-      if (evalStats)
+      if (evalStats) {
         writeSync(
           2,
           `[ctr-eval-stats] evals=${evalStats.evals} uniqueIds=${evalStats.ids.size} bytes=${evalStats.bytes} top=${JSON.stringify([...evalStats.ids].sort((a, b) => b[1] - a[1]).slice(0, 6))}\n`,
         );
+      }
       commonjs.close();
       await runner.close();
     },

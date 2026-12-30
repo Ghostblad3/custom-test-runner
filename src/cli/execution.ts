@@ -45,7 +45,9 @@ export async function runTestFiles(
   try {
     const environment = server.environments.ssr;
 
-    if (!environment) throw new Error('Vite SSR environment is required');
+    if (!environment) {
+      throw new Error('Vite SSR environment is required');
+    }
 
     // Explicit native entry points can pass realm-sensitive values to Node addons.
     const external = environment.config.resolve.external;
@@ -65,8 +67,12 @@ export async function runTestFiles(
     async function workerOptions(mode: Environment) {
       const settings = createWorkerOptions(options, mode);
 
-      if (nativeEntry && settings.vm && !settings.vmNative) settings.vm = false;
-      if (mode === 'node') return settings;
+      if (nativeEntry && settings.vm && !settings.vmNative) {
+        settings.vm = false;
+      }
+      if (mode === 'node') {
+        return settings;
+      }
 
       // Retry misses: the first run can finish building the bundle during execution.
       let domBundle = bundles.get(mode) ?? findDomBundle(options.root, mode);
@@ -77,17 +83,23 @@ export async function runTestFiles(
         await happyDomBuild;
         domBundle = findDomBundle(options.root, mode);
 
-        if (!domBundle) return { ...settings, vm: false, domBundle: null };
+        if (!domBundle) {
+          return { ...settings, vm: false, domBundle: null };
+        }
       }
 
-      if (domBundle) bundles.set(mode, domBundle);
+      if (domBundle) {
+        bundles.set(mode, domBundle);
+      }
 
       return { ...settings, domBundle: domBundle ?? null };
     }
 
     // The parent is idle while workers boot, so transform the first files before they ask for them.
     // These warmups are speculative; the worker's actual request handles errors and can retry.
-    for (const file of files.slice(0, options.workers)) void environment.warmupRequest(file).catch(() => {});
+    for (const file of files.slice(0, options.workers)) {
+      void environment.warmupRequest(file).catch(() => {});
+    }
     // Workers wait on the parent for transforms, and the parent is idle about half the time. Each slot therefore
     // warms the files it will run next. Three rounds of the slot width was the measured best for the stride
     // schedule; deeper lookahead gave no further gain.
@@ -99,7 +111,9 @@ export async function runTestFiles(
      * @returns The value produced by this function.
      */
     const warm = (index: number) => {
-      if (index >= files.length || warmed.has(index)) return;
+      if (index >= files.length || warmed.has(index)) {
+        return;
+      }
       warmed.add(index);
       // Warming ahead must not delay the worker that will request this file.
       void environment.warmupRequest(files[index]).catch(() => {});
@@ -130,9 +144,15 @@ export async function runTestFiles(
        * @returns The number | undefined produced by takeNext.
        */
       const takeNext = (): number | undefined => {
-        if (options.isolate !== false) return next < files.length ? next++ : undefined;
-        if (lists) return lists[slot].shift();
-        if (cursor >= files.length) return undefined;
+        if (options.isolate !== false) {
+          return next < files.length ? next++ : undefined;
+        }
+        if (lists) {
+          return lists[slot].shift();
+        }
+        if (cursor >= files.length) {
+          return undefined;
+        }
 
         const index = cursor;
 
@@ -167,11 +187,17 @@ export async function runTestFiles(
           // - history plan: this slot's remaining list
           // - stride (isolate: false): every `width` files after this one
           if (options.isolate !== false) {
-            for (let j = next; j < Math.min(files.length, next + width * warmAhead); j++) warm(j);
+            for (let j = next; j < Math.min(files.length, next + width * warmAhead); j++) {
+              warm(j);
+            }
           } else if (lists) {
-            for (let k = 0; k < warmAhead && k < lists[slot].length; k++) warm(lists[slot][k]);
+            for (let k = 0; k < warmAhead && k < lists[slot].length; k++) {
+              warm(lists[slot][k]);
+            }
           } else {
-            for (let k = 1; k <= warmAhead; k++) warm(index + width * k);
+            for (let k = 1; k <= warmAhead; k++) {
+              warm(index + width * k);
+            }
           }
 
           try {
@@ -180,8 +206,9 @@ export async function runTestFiles(
               /^\s*(?:\/[/*]+|\*)\s*@(?:custom-test-runner|vitest)-environment[ \t]+([\w-]+)/m,
             )?.[1];
 
-            if (override !== undefined && !isEnvironment(override))
+            if (override !== undefined && !isEnvironment(override)) {
               throw new Error(`Unsupported test environment: ${override}`);
+            }
 
             fileEnvironment = override ?? options.mode;
 
@@ -198,11 +225,15 @@ export async function runTestFiles(
 
             fileDurations[index] = runMs;
 
-            if (!reusable) await closeWorker(fileEnvironment);
+            if (!reusable) {
+              await closeWorker(fileEnvironment);
+            }
 
             results[index] = fileResults;
 
-            if (!fileResults.length) throw new Error(`No tests collected in ${basename(file)}`);
+            if (!fileResults.length) {
+              throw new Error(`No tests collected in ${basename(file)}`);
+            }
           } catch (error) {
             results[index] = [{ name: 'file', status: 'failed', errors: [errorText(error)] }];
             await closeWorker(fileEnvironment);
@@ -222,7 +253,9 @@ export async function runTestFiles(
       console.error(`[ctr-transform-stats] modules=${transformed}`);
     }
 
-    if (useHistory) saveDurationHistory(historyFile, files, fileDurations);
+    if (useHistory) {
+      saveDurationHistory(historyFile, files, fileDurations);
+    }
     return results;
   } finally {
     await server.close();

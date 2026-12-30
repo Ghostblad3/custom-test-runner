@@ -20,6 +20,8 @@ export async function within<T>(callback: () => T, timeout: number, label: strin
       }),
     ]);
   } finally {
-    if (timer !== undefined) realClearTimeout(timer);
+    if (timer !== undefined) {
+      realClearTimeout(timer);
+    }
   }
 }

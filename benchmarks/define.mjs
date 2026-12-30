@@ -10,7 +10,9 @@ const optimizedPrevious = new Map();
 function original(key, value) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
 
-  if (descriptor && !descriptor.configurable) return;
+  if (descriptor && !descriptor.configurable) {
+    return;
+  }
 
   originalPrevious.set(key, descriptor);
   Object.defineProperty(globalThis, key, { configurable: true, ...value });
@@ -19,7 +21,9 @@ function original(key, value) {
 function optimized(key, value) {
   const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
 
-  if (descriptor && !descriptor.configurable) return;
+  if (descriptor && !descriptor.configurable) {
+    return;
+  }
 
   optimizedPrevious.set(key, descriptor);
   value.configurable = true;
@@ -59,7 +63,9 @@ try {
     }
   }
 } finally {
-  for (const key of keys) Reflect.deleteProperty(globalThis, key);
+  for (const key of keys) {
+    Reflect.deleteProperty(globalThis, key);
+  }
 }
 
 function median(values) {

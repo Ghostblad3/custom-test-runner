@@ -34,14 +34,17 @@ export function compileCommonJsScript(filename: string, domBundle: WorkerOptions
       importModuleDynamically(id) {
         const load = dynamicImportScope.getStore();
 
-        if (!load) throw new Error(`Import outside an active test file: ${id}`);
+        if (!load) {
+          throw new Error(`Import outside an active test file: ${id}`);
+        }
 
         return load(id, url);
       },
     });
 
-    if (code === undefined && (filename === domBundle || url.includes('/node_modules/')))
+    if (code === undefined && (filename === domBundle || url.includes('/node_modules/'))) {
       compiledScripts.set(filename, script);
+    }
   }
 
   return script;
@@ -54,8 +57,12 @@ export function compileCommonJsScript(filename: string, domBundle: WorkerOptions
  * @returns The boolean produced by isEsmFile.
  */
 export function isEsmFile(filename: string, url: string): boolean {
-  if (filename.endsWith('.mjs')) return true;
-  if (!filename.endsWith('.js')) return false;
+  if (filename.endsWith('.mjs')) {
+    return true;
+  }
+  if (!filename.endsWith('.js')) {
+    return false;
+  }
 
   // With no package.json above the file, findPackageJSON returns the file itself, which is not JSON.
   const manifest = findPackageJSON(url);

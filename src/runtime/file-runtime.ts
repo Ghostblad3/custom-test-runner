@@ -32,7 +32,9 @@ async function runFile(
    * @returns The value produced by this function.
    */
   const capture = (event: 'unhandledRejection' | 'uncaughtException') => (error: unknown) => {
-    if (process.listenerCount(event) === 1) unhandled.push(error);
+    if (process.listenerCount(event) === 1) {
+      unhandled.push(error);
+    }
   };
   const rejection = capture('unhandledRejection');
   const exception = capture('uncaughtException');
@@ -58,10 +60,13 @@ async function runFile(
     api.vi.useRealTimers();
     await new Promise<void>((resolve) => realImmediate(resolve));
 
-    for (let i = 0, n = unhandled.length; i < n; i++)
+    for (let i = 0, n = unhandled.length; i < n; i++) {
       results.push({ name: 'unhandled error', status: 'failed', errors: [errorText(unhandled[i])] });
+    }
 
-    if (options.update && !results.some((test) => test.status === 'failed')) await saveSnapshots();
+    if (options.update && !results.some((test) => test.status === 'failed')) {
+      await saveSnapshots();
+    }
 
     return results;
   } finally {
@@ -69,7 +74,9 @@ async function runFile(
     process.off('uncaughtException', exception);
     api.vi.useRealTimers();
 
-    if (options.isolate === false) runner.end();
+    if (options.isolate === false) {
+      runner.end();
+    }
   }
 }
 

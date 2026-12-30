@@ -33,7 +33,9 @@ export function createViteOverrides(root: string, vitestAlias: boolean, noExtern
              * @returns The value returned by this function ({ resolve: { conditions: string[] | undefined; externalConditions: string[] | undefined; }; } | undefined).
              */
             configEnvironment(name, { resolve }) {
-              if (name !== 'ssr') return;
+              if (name !== 'ssr') {
+                return;
+              }
 
               const conditions = resolve?.conditions;
               const externalConditions = resolve?.externalConditions;

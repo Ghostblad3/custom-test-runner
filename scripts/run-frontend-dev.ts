@@ -65,7 +65,9 @@ function runMode(name: string, configFile: string, runDir: string): Promise<RunR
 }
 
 function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)}s`;
+  }
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${(seconds - minutes * 60).toFixed(1)}s`;
 }
@@ -83,9 +85,12 @@ function describeRun(result: RunResult): string {
 }
 
 async function main() {
-  if (!existsSync(runnerCli)) throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
-  if (!existsSync(join(frontendRoot, 'vite.config.ts')))
+  if (!existsSync(runnerCli)) {
+    throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
+  }
+  if (!existsSync(join(frontendRoot, 'vite.config.ts'))) {
     throw new Error(`frontend-dev not found at ${frontendRoot}. Set FRONTEND_DEV to its path.`);
+  }
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runDir = join(tmpdir(), 'custom-test-runner-frontend', stamp);

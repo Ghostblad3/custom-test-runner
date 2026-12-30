@@ -43,13 +43,16 @@ function registerTest(mode: Mode) {
     const body = typeof optionsOrCallback === 'function' ? optionsOrCallback : callbackOrOptions;
     const options = typeof optionsOrCallback === 'function' ? callbackOrOptions : optionsOrCallback;
 
-    if (typeof body !== 'function' && mode !== 'todo' && mode !== 'skip')
+    if (typeof body !== 'function' && mode !== 'todo' && mode !== 'skip') {
       throw new TypeError(`Missing test callback: ${name}`);
+    }
 
     const timeout = typeof options === 'number' ? options : typeof options === 'object' ? options.timeout : undefined;
     const retries = (typeof options === 'object' ? options.retry : undefined) ?? 0;
 
-    if (!Number.isSafeInteger(retries) || retries < 0) throw new RangeError(`Invalid retry count: ${name}`);
+    if (!Number.isSafeInteger(retries) || retries < 0) {
+      throw new RangeError(`Invalid retry count: ${name}`);
+    }
     if (timeout !== undefined && (!Number.isFinite(timeout) || timeout < 0)) {
       throw new RangeError(`Invalid test timeout: ${name}`);
     }
