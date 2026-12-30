@@ -707,6 +707,80 @@ test('collects TypeScript suites, supports matchers and timers, and filters test
   assert.match(stdout, /2 passed, 0 failed, 1 skipped, 1 todo/);
 });
 
+test('dispatches registered matchers with the same sync, async, negation, and Chai behavior', async (t) => {
+  const { run } = await fixture(t, {
+    'dispatch.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      const calls = []
+      expect.extend({
+        toHaveValue(this: any, received: { value: number }, expected: number) {
+          calls.push({ received, expected, isNot: this.isNot, promise: this.promise })
+          return { pass: received.value === expected, message: () => 'value did not match' }
+        },
+        async toResolveTo(this: any, received: number, expected: number) {
+          calls.push({ received, expected, isNot: this.isNot, promise: this.promise })
+          await Promise.resolve()
+          return { pass: received === expected, message: () => 'resolved value did not match' }
+        },
+      })
+      test('dispatch', async () => {
+        expect.assertions(10)
+        const subject = { value: 7 }
+        expect(subject).toHaveValue(7)
+        expect(subject).not.toHaveValue(8)
+        await expect(Promise.resolve(7)).resolves.toResolveTo(7)
+        await expect(Promise.reject(7)).rejects.not.toResolveTo(8)
+        expect(7).to.equal(7)
+        expect(() => expect(subject).toHaveValue(8)).toThrow('value did not match')
+        expect(() => expect(subject).not.toHaveValue(7)).toThrow('value did not match')
+        expect(calls.map(call => [call.expected, call.isNot, call.promise])).toEqual([
+          [7, false, ''], [8, true, ''], [7, false, 'resolves'], [8, true, 'rejects'],
+          [8, false, ''], [7, true, ''],
+        ])
+        expect(calls[0].received).toBe(subject)
+      })
+    `,
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
+
+test('handles registered matcher lifecycle, errors, invalid results, and promise mode failures', async (t) => {
+  const { run } = await fixture(t, {
+    'matcher-errors.test.ts': `
+      import { expect, test } from 'custom-test-runner'
+      test('dispatch edge cases', async () => {
+        const assertion = expect(4)
+        expect.extend({
+          toBeFour(value: number) {
+            return { pass: value === 4, message: () => 'expected four' }
+          },
+          toThrowMatcher() {
+            throw new Error('matcher exploded')
+          },
+          toReturnInvalid() {
+            return { pass: 'yes', message: () => 'invalid result' } as any
+          },
+        })
+
+        expect.assertions(6)
+        assertion.toBeFour()
+        expect(() => expect(4).toThrowMatcher()).toThrow('matcher exploded')
+        expect(() => expect(4).toReturnInvalid()).toThrow('Invalid matcher result from toReturnInvalid')
+        await expect(Promise.resolve(4)).resolves.toBeFour()
+        await expect(() => Promise.resolve(4)).rejects.toBeFour().catch(error => {
+          expect(error.message).toMatch('Expected promise to reject but it resolved')
+        })
+        expect.soft(3).not.toBeFour()
+      })
+    `,
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
+
 test('reports soft assertion failures and test timeouts', async (t) => {
   const { run } = await fixture(t, {
     'failure.test.ts': `

@@ -46,8 +46,17 @@ function shuffleSuites(suite: Suite, random: () => number): void {
  * @param suite Suite whose tests, hooks, or metadata are being processed.
  * @returns The Task[] produced by collectTests.
  */
-function collectTests(suite: Suite): Task[] {
-  return suite.children.flatMap((entry) => (entry.kind === 'test' ? [entry] : collectTests(entry)));
+function collectTests(suite: Suite, tests: Task[] = []): Task[] {
+  const children = suite.children;
+
+  for (let i = 0, n = children.length; i < n; i++) {
+    const entry = children[i];
+
+    if (entry.kind === 'test') tests.push(entry);
+    else collectTests(entry, tests);
+  }
+
+  return tests;
 }
 
 /**
@@ -57,19 +66,45 @@ function collectTests(suite: Suite): Task[] {
  * @returns The value returned by this function ((task: Task) => TestResult["status"]).
  */
 function createTestStatusResolver(cases: Task[], pattern?: string) {
-  const hasOnly = cases.some((task) => lineage(task).some((entry) => entry.mode === 'only'));
-  const nameFilter = pattern === undefined ? undefined : new RegExp(pattern);
+  const lineages = new Map<Task, Entry[]>();
+  let hasOnly = false;
 
-  return (task: Task): TestResult['status'] => {
+  for (let i = 0, n = cases.length; i < n; i++) {
+    const task = cases[i];
     const chain = lineage(task);
 
-    if (chain.some((entry) => entry.mode === 'todo')) return 'todo';
-    if (chain.some((entry) => entry.mode === 'skip')) return 'skipped';
-    if (hasOnly && !chain.some((entry) => entry.mode === 'only')) return 'skipped';
+    if (task.parent?.name) lineages.set(task, chain);
+
+    for (let j = 0, length = chain.length; j < length; j++) {
+      if (chain[j].mode === 'only') hasOnly = true;
+    }
+  }
+
+  const nameFilter = pattern === undefined ? undefined : new RegExp(pattern);
+
+  const resolveStatus = (task: Task): TestResult['status'] => {
+    const chain = task.parent?.name ? lineages.get(task)! : [task];
+    let hasTodo = false;
+    let hasSkip = false;
+    let taskHasOnly = false;
+
+    for (let i = 0, n = chain.length; i < n; i++) {
+      const mode = chain[i].mode;
+
+      if (mode === 'todo') hasTodo = true;
+      else if (mode === 'skip') hasSkip = true;
+      else if (mode === 'only') taskHasOnly = true;
+    }
+
+    if (hasTodo) return 'todo';
+    if (hasSkip) return 'skipped';
+    if (hasOnly && !taskHasOnly) return 'skipped';
     if (nameFilter && !nameFilter.test(fullName(task))) return 'skipped';
 
     return 'passed';
   };
+
+  return { lineages, resolveStatus };
 }
 
 /**
@@ -148,7 +183,7 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   if (options.shuffle !== undefined) shuffleSuites(root, createRandom(options.shuffle));
 
   const tests = collectTests(root);
-  const resolveStatus = createTestStatusResolver(tests, options.name);
+  const { lineages, resolveStatus } = createTestStatusResolver(tests, options.name);
   const statuses = new Map(tests.map((task) => [task, resolveStatus(task)] as const));
   /**
    * disposition.
@@ -160,7 +195,7 @@ export async function runCollected(options: RunOptions): Promise<TestResult[]> {
   const activeSuites = new Set<Suite>();
 
   for (const task of runnableTests) {
-    const chain = lineage(task);
+    const chain = task.parent?.name ? lineages.get(task)! : [task];
 
     for (let i = 0, n = chain.length; i < n; i++) {
       const entry = chain[i];

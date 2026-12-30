@@ -1,5 +1,5 @@
 import { assert, Assertion, expect as chaiExpect, should, util } from 'chai';
-import { assertionApi, invokeMatcher } from './assertion/runtime.js';
+import { assertionApi, hasMatcher, invokeMatcher } from './assertion/runtime.js';
 import { assertions } from './runner.js';
 import { addSnapshotSerializer } from './snapshots.js';
 import { waitForResult } from './vi.js';
@@ -205,7 +205,16 @@ function createAssertionProxy(value: unknown, soft: boolean, message?: string) {
           return chain(inverse.not);
         }
 
-        const member = runAssertion(() => Reflect.get(target, resolveMatcherName(key)));
+        const matcherName = resolveMatcherName(key);
+
+        if (typeof matcherName === 'string' && hasMatcher(matcherName)) {
+          return (...args: unknown[]) =>
+            runAssertion(() =>
+              invokeMatcher(matcherName, util.flag(target, 'object'), args, !!util.flag(target, 'negate')),
+            );
+        }
+
+        const member = runAssertion(() => Reflect.get(target, matcherName));
 
         if (typeof member === 'function') {
           return new Proxy(member, {
