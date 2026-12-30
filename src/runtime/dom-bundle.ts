@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
-import { existsSync, statSync } from 'node:fs';
-import { mkdir, rename, rm } from 'node:fs/promises';
+import { access, mkdir, rename, rm, stat } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -25,12 +24,12 @@ function resolveEnvironmentEntry(root: string, environment: BundledEnvironment):
  * Cache location, keyed by the DOM library installation and its entry file's modification time.
  * @param entry Suite or test entry being processed.
  * @param environment Runtime environment to select or configure.
- * @returns The string produced by getBundleCachePath.
+ * @returns The bundle cache path.
  */
-function getBundleCachePath(entry: string, environment: BundledEnvironment): string {
+async function getBundleCachePath(entry: string, environment: BundledEnvironment): Promise<string> {
   const key = createHash('sha1')
     .update(entry)
-    .update(String(statSync(entry).mtimeMs))
+    .update(String((await stat(entry)).mtimeMs))
     .digest('hex')
     .slice(0, 16);
 
@@ -41,14 +40,21 @@ function getBundleCachePath(entry: string, environment: BundledEnvironment): str
  * Returns the path of an already built bundle of the DOM library, if any.
  * @param root Project root directory used for resolving files.
  * @param environment Runtime environment to select or configure.
- * @returns The string | undefined produced by findDomBundle.
+ * @returns The cached bundle path, or undefined if no bundle exists.
  */
-export function findDomBundle(root: string, environment: BundledEnvironment = 'jsdom'): string | undefined {
+export async function findDomBundle(
+  root: string,
+  environment: BundledEnvironment = 'jsdom',
+): Promise<string | undefined> {
   try {
     const entry = resolveEnvironmentEntry(root, environment);
-    const file = entry && getBundleCachePath(entry, environment);
+    const file = entry && (await getBundleCachePath(entry, environment));
 
-    return file && existsSync(file) ? file : undefined;
+    if (file) {
+      await access(file);
+    }
+
+    return file;
   } catch {
     return undefined;
   }
@@ -69,11 +75,13 @@ export async function buildDomBundle(root: string, environment: BundledEnvironme
       return;
     }
 
-    const file = getBundleCachePath(entry, environment);
+    const file = await getBundleCachePath(entry, environment);
 
-    if (existsSync(file)) {
+    try {
+      await access(file);
+
       return;
-    }
+    } catch {}
 
     const { build } = await import('rolldown');
     const temp = `${file}.${process.pid}.tmp`;

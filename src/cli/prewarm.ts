@@ -1,6 +1,6 @@
 import { type Worker, Worker as ThreadWorker } from 'node:worker_threads';
 import type { Environment } from '../config.js';
-import { readFileSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
 import { getCompileCacheDir } from 'node:module';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -49,7 +49,7 @@ export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
  * @param args Arguments supplied to the function or mock call.
  * @returns The { root: string; environment: Environment } | undefined produced by guessEnvironment.
  */
-function guessEnvironment(args: string[]): { root: string; environment: Environment } | undefined {
+async function guessEnvironment(args: string[]): Promise<{ root: string; environment: Environment } | undefined> {
   const { values } = parseArgs({
     args,
     strict: false,
@@ -86,7 +86,7 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
       let text: string;
 
       try {
-        text = readFileSync(path, 'utf8');
+        text = await readFile(path, 'utf8');
       } catch {
         continue;
       }
@@ -104,10 +104,10 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
  * Spawns one worker before Vite is imported so its DOM library loads in parallel with startup.
  * A wrong guess only wastes work on that thread; the real options arrive later.
  * @param args Arguments supplied to the function or mock call.
- * @returns The PrewarmedWorker | undefined produced by startPrewarm.
+ * @returns The prewarmed worker, or undefined when no DOM environment is detected.
  */
-export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
-  const guess = guessEnvironment(args);
+export async function startPrewarm(args: string[]): Promise<PrewarmedWorker | undefined> {
+  const guess = await guessEnvironment(args);
 
   if (!guess) {
     return undefined;

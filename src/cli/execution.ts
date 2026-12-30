@@ -75,13 +75,13 @@ export async function runTestFiles(
       }
 
       // Retry misses: the first run can finish building the bundle during execution.
-      let domBundle = bundles.get(mode) ?? findDomBundle(options.root, mode);
+      let domBundle = bundles.get(mode) ?? (await findDomBundle(options.root, mode));
 
       if (!domBundle && mode === 'happy-dom' && settings.vm) {
         happyDomBuild ??= buildDomBundle(options.root, mode);
 
         await happyDomBuild;
-        domBundle = findDomBundle(options.root, mode);
+        domBundle = await findDomBundle(options.root, mode);
 
         if (!domBundle) {
           return { ...settings, vm: false, domBundle: null };
@@ -123,7 +123,7 @@ export async function runTestFiles(
     // Opt-in (historySchedule): balance slots using the per-file durations the previous run saved.
     const historyFile = join(options.root, 'node_modules', '.cache', 'custom-test-runner', 'durations.json');
     const useHistory = options.historySchedule;
-    const planned = useHistory ? planScheduleFromHistory(historyFile, files, width) : undefined;
+    const planned = useHistory ? await planScheduleFromHistory(historyFile, files, width) : undefined;
     const plan = planned?.slots;
     // Saved timings change which files share a reused worker, so a run that uses them must say so and show the layout.
     if (plan) {
@@ -254,7 +254,7 @@ export async function runTestFiles(
     }
 
     if (useHistory) {
-      saveDurationHistory(historyFile, files, fileDurations);
+      await saveDurationHistory(historyFile, files, fileDurations);
     }
     return results;
   } finally {

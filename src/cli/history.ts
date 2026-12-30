@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
@@ -6,17 +6,17 @@ import { dirname } from 'node:path';
  * @param historyFile Path to the duration history file.
  * @param files Test file paths to process.
  * @param width Number of worker slots to schedule.
- * @returns The { slots: number[][] } | undefined produced by planScheduleFromHistory.
+ * @returns A schedule when history is available, otherwise undefined.
  */
-export function planScheduleFromHistory(
+export async function planScheduleFromHistory(
   historyFile: string,
   files: string[],
   width: number,
-): { slots: number[][] } | undefined {
+): Promise<{ slots: number[][] } | undefined> {
   let history: Record<string, number> = {};
 
   try {
-    history = JSON.parse(readFileSync(historyFile, 'utf8'));
+    history = JSON.parse(await readFile(historyFile, 'utf8'));
   } catch {}
   const knownDurations: number[] = [];
 
@@ -59,13 +59,17 @@ export function planScheduleFromHistory(
  * @param historyFile Path to the duration history file.
  * @param files Test file paths to process.
  * @param durations Per-file durations aligned with the file list.
- * @returns Nothing.
+ * @returns A promise that resolves after the history is saved.
  */
-export function saveDurationHistory(historyFile: string, files: string[], durations: (number | undefined)[]): void {
+export async function saveDurationHistory(
+  historyFile: string,
+  files: string[],
+  durations: (number | undefined)[],
+): Promise<void> {
   let history: Record<string, number> = {};
 
   try {
-    history = JSON.parse(readFileSync(historyFile, 'utf8'));
+    history = JSON.parse(await readFile(historyFile, 'utf8'));
   } catch {}
   files.forEach((file, i) => {
     const ms = durations[i];
@@ -74,6 +78,6 @@ export function saveDurationHistory(historyFile: string, files: string[], durati
       history[file] = ms;
     }
   });
-  mkdirSync(dirname(historyFile), { recursive: true });
-  writeFileSync(historyFile, JSON.stringify(history));
+  await mkdir(dirname(historyFile), { recursive: true });
+  await writeFile(historyFile, JSON.stringify(history));
 }

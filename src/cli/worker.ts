@@ -73,7 +73,7 @@ const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: stri
 export function createFileWorker(
   environment: DevEnvironment,
   options: WorkerOptions,
-  rewriteHoists: (code: string, id: string) => string,
+  rewriteHoists: (code: string, id: string) => Promise<string>,
   prewarmed?: PrewarmedWorker,
 ) {
   const external = environment.config.resolve.external;
@@ -120,9 +120,9 @@ export function createFileWorker(
   /**
    * Prepares a fetched module for the worker, including runtime externalization and hoisting.
    * @param fetchResult Module fetch result to relay or process.
-   * @returns The FetchResult produced by relay.
+   * @returns The relayed fetch result.
    */
-  function relay(fetchResult: FetchResult): FetchResult {
+  async function relay(fetchResult: FetchResult): Promise<FetchResult> {
     if ('file' in fetchResult && fetchResult.file?.replaceAll('\\', '/') === runtimePath) {
       return { externalize: runtimeUrl.href, type: 'module' };
     }
@@ -134,7 +134,7 @@ export function createFileWorker(
     }
 
     let relayed = fetchResult;
-    const rewrittenCode = rewriteHoists(fetchResult.code, fetchResult.id);
+    const rewrittenCode = await rewriteHoists(fetchResult.code, fetchResult.id);
 
     if (rewrittenCode !== fetchResult.code) {
       relayed = { ...fetchResult, code: rewrittenCode };
@@ -269,7 +269,7 @@ export function createFileWorker(
       const fetched = await Promise.all(
         urls.map(([url, importer]) =>
           environment.fetchModule(url, importer, fetchOptions).then(
-            (value): [string, FetchResult] => [url, relay(value)],
+            async (value): Promise<[string, FetchResult]> => [url, await relay(value)],
             () => {
               sent.delete(url);
 

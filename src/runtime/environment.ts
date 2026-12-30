@@ -124,7 +124,7 @@ async function importEnvironment(root: string, environment: Environment, bundle?
   if (bundle === undefined && environment !== 'node') {
     const { findDomBundle } = await import('./dom-bundle.js');
 
-    bundle = findDomBundle(root, environment);
+    bundle = await findDomBundle(root, environment);
   }
 
   if (bundle) {

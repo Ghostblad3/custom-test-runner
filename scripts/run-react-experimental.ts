@@ -42,6 +42,10 @@ function parseSamples(args: string[]): number {
   return value;
 }
 
+function parseProfileOnly(args: string[]): boolean {
+  return args.includes('--cpu-profiles');
+}
+
 function shuffle<T>(items: readonly T[]): T[] {
   const shuffled = [...items];
   for (let i = shuffled.length - 1; i > 0; i--) {
@@ -78,6 +82,7 @@ function runApp(name: string, runner: RunnerName, runDir: string, sample: number
   const log = createWriteStream(logFile);
   const started = performance.now();
   const vitest = runner === 'vitest';
+  const cpuProfile = runner === 'custom-test-runner' && runDir.endsWith('cpu-profiles');
   const args = vitest
     ? [join(appRoot, 'node_modules/vitest/vitest.mjs'), 'run', '--reporter=json', `--outputFile=${reportFile}`]
     : [runnerCli, 'run', '--root', '.', '--vitest-alias'];
@@ -88,7 +93,14 @@ function runApp(name: string, runner: RunnerName, runDir: string, sample: number
       ...process.env,
       NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ''} --import ./scripts/compile-cache.mjs`.trim(),
     };
-    const child = spawn(process.execPath, args, { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn(
+      process.execPath,
+      [
+        ...(cpuProfile ? ['--cpu-prof', `--cpu-prof-name=${name}.cpuprofile`, `--cpu-prof-dir=${runDir}`] : []),
+        ...args,
+      ],
+      { cwd: appRoot, env, stdio: ['ignore', 'pipe', 'pipe'] },
+    );
     child.stdout.on('data', (chunk) => log.write(chunk));
     child.stderr.on('data', (chunk) => log.write(chunk));
     child.on('error', reject);
@@ -143,7 +155,9 @@ function printTable(results: SummaryResult[]): void {
 }
 
 async function main() {
-  const samples = parseSamples(process.argv.slice(2));
+  const cliArgs = process.argv.slice(2);
+  const profileOnly = parseProfileOnly(cliArgs);
+  const samples = profileOnly ? 1 : parseSamples(cliArgs);
   if (!existsSync(runnerCli)) {
     throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
   }
@@ -158,13 +172,18 @@ async function main() {
   }
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const runDir = join(tmpdir(), 'custom-test-runner-react-experimental', stamp);
+  const runDir = join(tmpdir(), 'custom-test-runner-react-experimental', profileOnly ? 'cpu-profiles' : stamp);
   mkdirSync(runDir, { recursive: true });
 
   const results: RunResult[] = [];
-  const schedule = Array.from({ length: samples }, () =>
-    shuffle(APPS.flatMap((name) => RUNNERS.map((runner) => ({ name, runner })))),
-  ).flat();
+  const schedule = profileOnly
+    ? APPS.map((name) => ({ name, runner: 'custom-test-runner' as const }))
+    : Array.from({ length: samples }, () =>
+        shuffle(APPS.flatMap((name) => RUNNERS.map((runner) => ({ name, runner })))),
+      ).flat();
+  if (profileOnly) {
+    console.log('Creating CPU profiles with custom-test-runner only.');
+  }
   console.log(`Running ${samples} samples per app and runner in shuffled order with a 20s cooldown between runs.`);
   for (let i = 0; i < schedule.length; i++) {
     const { name, runner } = schedule[i]!;

@@ -964,9 +964,9 @@ test('rewrites mock hoists from new Vite source when the module ID is unchanged'
   const rewrite = createHoistTransform();
   const id = '/example.js';
   const source = (target: string) => `const value = await __vite_ssr_import__("./value");\nvi.mock("${target}");`;
-  assert.ok(rewrite(source('./first'), id).startsWith('vi.mock("./first");\n'));
-  assert.ok(rewrite(source('./second'), id).startsWith('vi.mock("./second");\n'));
-  assert.equal(rewrite('export const value = 42', id), 'export const value = 42');
+  assert.ok((await rewrite(source('./first'), id)).startsWith('vi.mock("./first");\n'));
+  assert.ok((await rewrite(source('./second'), id)).startsWith('vi.mock("./second");\n'));
+  assert.equal(await rewrite('export const value = 42', id), 'export const value = 42');
 });
 
 test('discovers manual mocks beside local modules and at the project root for packages', async (t) => {

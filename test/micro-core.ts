@@ -141,7 +141,7 @@ const benchmarks = {
   },
   'hoists: rewrite 120-line module (cache miss)': () => {
     const transform = createHoistTransform();
-    transform(`${hoistSource}\n// ${hoistCounter++}`, 'bench.ts');
+    return transform(`${hoistSource}\n// ${hoistCounter++}`, 'bench.ts');
   },
   'snapshots: update 300 inline snapshots': async () => {
     await writeFile(inlineFile, inlineSource);

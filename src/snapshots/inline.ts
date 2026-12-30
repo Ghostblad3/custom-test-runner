@@ -26,8 +26,8 @@ interface Candidate {
  */
 export async function updateInline(state: InlineSnapshotState): Promise<void> {
   const source = await readFile(state.file, 'utf8');
-  const { parseSync, Visitor } = await import('rolldown/utils');
-  const parsed = parseSync(state.file, source, {
+  const { parse, Visitor } = await import('rolldown/utils');
+  const parsed = await parse(state.file, source, {
     sourceType: 'unambiguous',
     preserveParens: false,
   });
