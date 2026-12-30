@@ -6,7 +6,11 @@ const budget = Number(process.env.BENCH_MS ?? 300);
 const filter = process.argv[2];
 let sink = 0;
 
-const loops = {
+type NumberArrayLoop = (values: number[]) => number;
+type NumberObjectLoop = (values: Record<string, number>) => number;
+type NumberMapLoop = (values: Map<string, number>) => number;
+
+const loops: Record<string, NumberArrayLoop> = {
   'for-index': (a) => {
     let s = 0;
     for (let i = 0; i < a.length; i++) s += a[i];
@@ -53,7 +57,7 @@ const loops = {
   },
 };
 
-const objectLoops = {
+const objectLoops: Record<string, NumberObjectLoop> = {
   'Object.keys for-of': (o) => {
     let s = 0;
     for (const k of Object.keys(o)) s += o[k];
@@ -77,7 +81,7 @@ const objectLoops = {
   },
 };
 
-const mapLoops = {
+const mapLoops: Record<string, NumberMapLoop> = {
   'Map for-of entries': (m) => {
     let s = 0;
     for (const [, v] of m) s += v;
@@ -97,7 +101,7 @@ const mapLoops = {
   },
 };
 
-function measure(fn, input) {
+function measure<T>(fn: (value: T) => number, input: T): number {
   for (let i = 0; i < 2000; i++) sink += fn(input); // warm-up
   let iterations = 0;
   const start = performance.now();
@@ -110,8 +114,8 @@ function measure(fn, input) {
   return (elapsed * 1e6) / iterations;
 }
 
-function run(title, cases, input) {
-  const rows = Object.entries(cases)
+function run<T>(title: string, cases: Record<string, (value: T) => number>, input: T): void {
+  const rows: Array<[string, number]> = Object.entries(cases)
     .filter(([name]) => !filter || `${title} ${name}`.includes(filter))
     .map(([name, fn]) => [name, measure(fn, input)]);
   if (!rows.length) return;

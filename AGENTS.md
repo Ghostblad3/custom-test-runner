@@ -27,7 +27,7 @@ Keep the top level of `src/` small. It holds the package entry point (`index.ts`
 
 Place new code beside the domain it serves, adding nested folders when they clarify a cohesive responsibility. Use descriptive file names; group shared domain constants or types in `constants.ts` or `types.ts` when that improves clarity, and give helpers specific names rather than collecting unrelated code in a generic `utils.ts`. Import directly from the defining module instead of adding barrel files. Keep `src/index.ts` as the public package entry point.
 
-Runtime state is shared across the bundled entry modules. When moving a module or changing imports, update `rolldown.config.mjs` as needed so runtime imports and the public entry point continue to use the same instances. Preserve the package exports and CLI output paths, and update tests and documentation that reference moved files.
+Runtime state is shared across the bundled entry modules. When moving a module or changing imports, update `rolldown.config.ts` as needed so runtime imports and the public entry point continue to use the same instances. Preserve the package exports and CLI output paths, and update tests and documentation that reference moved files.
 
 ## Development
 

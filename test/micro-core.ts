@@ -1,12 +1,12 @@
 // Microbenchmarks for the runner's hot paths. Whole run stays under 5 s (needs a built dist/).
-// Usage: node test/micro-core.mjs [filter]   (BENCH_TOTAL_MS sets the total sampling budget, default 2500)
+// Usage: node test/micro-core.ts [filter]   (BENCH_TOTAL_MS sets the total sampling budget, default 2500)
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 
-const dist = (path) => pathToFileURL(new URL(`../dist/${path}`, import.meta.url).pathname).href;
+const dist = (path: string) => pathToFileURL(new URL(`../dist/${path}`, import.meta.url).pathname).href;
 const { withCollection } = await import(dist('runner/collection.js'));
 const { runCollected } = await import(dist('runner/execution.js'));
 const { test } = await import(dist('runner/test-api.js'));
@@ -79,7 +79,7 @@ const benchmarks = {
   },
   'runner: classify 1000 skipped tests at depth 8': async () => {
     const results = await withCollection(() => {
-      const registerDepth = (depth) => {
+      const registerDepth = (depth: number) => {
         describe(`level${depth}`, () => {
           if (depth < 7) registerDepth(depth + 1);
           else for (let i = 0; i < 1000; i++) test.skip(`t${i}`, () => {});
@@ -116,7 +116,7 @@ const benchmarks = {
       }
     }),
   'vi.fn: 20000 calls + assertion': () => {
-    const fn = vi.fn((x) => x + 1);
+    const fn = vi.fn((x: number) => x + 1);
     for (let i = 0; i < 20000; i++) fn(i);
     assertions.run({ softErrors: [], pending: [], name: 'b', finished: [], acceptingCleanup: true }, () => {
       expect(fn).toHaveBeenCalledTimes(20000);
@@ -132,9 +132,9 @@ const benchmarks = {
   },
 };
 
-async function measure(fn, budget) {
+async function measure(fn: () => unknown, budget: number): Promise<{ runs: number; median: number; min: number }> {
   for (let i = 0; i < 3; i++) await fn();
-  const samples = [];
+  const samples: number[] = [];
   const deadline = performance.now() + budget;
   while (performance.now() < deadline || samples.length < 5) {
     const start = performance.now();
@@ -147,7 +147,7 @@ async function measure(fn, budget) {
 
 const selected = Object.entries(benchmarks).filter(([name]) => !filter || name.includes(filter));
 const budget = Number(process.env.BENCH_TOTAL_MS ?? 2500) / selected.length;
-const rows = [];
+const rows: Array<{ benchmark: string; runs: number; 'median ms': number; 'min ms': number }> = [];
 try {
   for (const [name, fn] of selected) {
     const { runs, median, min } = await measure(fn, budget);

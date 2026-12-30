@@ -18,7 +18,12 @@ const workers = 2;
 const env = { ...process.env, NO_COLOR: '1', CI: 'true' };
 const workspace = await mkdtemp(join(tmpdir(), 'custom-test-benchmark-'));
 
-async function createSuite(directory, runner, count, environment) {
+async function createSuite(
+  directory: string,
+  runner: 'custom-test-runner' | 'vitest',
+  count: number,
+  environment: string,
+) {
   const project = join(workspace, directory, runner);
   await mkdir(join(project, 'node_modules', '@testing-library'), { recursive: true });
   for (const dep of ['react', 'react-dom', 'jsdom', 'happy-dom', '@testing-library/react']) {
@@ -66,7 +71,7 @@ async function createSuite(directory, runner, count, environment) {
   return project;
 }
 
-async function measure(cli, cwd, count) {
+async function measure(cli: string, cwd: string, count: number): Promise<number> {
   const args = ['run'];
   if (cli === baseline) args.push('--reporter=verbose');
   const start = performance.now();
@@ -78,16 +83,16 @@ async function measure(cli, cwd, count) {
   return elapsed;
 }
 
-function stats(samples) {
+function stats(samples: number[]): { median: number; min: number; max: number } {
   const times = [...samples].sort((a, b) => a - b);
   return {
     median: (times[Math.floor((times.length - 1) / 2)] + times[Math.ceil((times.length - 1) / 2)]) / 2,
-    min: times[0],
-    max: times.at(-1),
+    min: times[0]!,
+    max: times.at(-1)!,
   };
 }
 
-const workloads = [
+const workloads: Array<[string, number, string]> = [
   ['startup-ts', 1, 'node'],
   ['node-100', 100, 'node'],
   ['react-jsdom', 20, 'jsdom'],
@@ -104,8 +109,8 @@ try {
     ]);
     await measure(custom, customProject, count);
     await measure(baseline, baselineProject, count);
-    const customSamples = [];
-    const baselineSamples = [];
+    const customSamples: number[] = [];
+    const baselineSamples: number[] = [];
     const a = async () => customSamples.push(await measure(custom, customProject, count));
     const b = async () => baselineSamples.push(await measure(baseline, baselineProject, count));
     for (let i = 0; i < runs; i++) {
@@ -114,7 +119,8 @@ try {
     const candidate = stats(customSamples);
     const reference = stats(baselineSamples);
     const pass = candidate.median <= reference.median;
-    const summary = ({ median, min, max }) => `${median.toFixed(1)} ms [${min.toFixed(1)}–${max.toFixed(1)}]`;
+    const summary = ({ median, min, max }: { median: number; min: number; max: number }) =>
+      `${median.toFixed(1)} ms [${min.toFixed(1)}–${max.toFixed(1)}]`;
     console.log(`${label}: custom ${summary(candidate)}; baseline ${summary(reference)}; ${pass ? 'PASS' : 'FAIL'}`);
     if (!pass) process.exitCode = 1;
   }

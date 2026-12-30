@@ -17,7 +17,20 @@ const RUNNERS = ['vitest', 'custom-test-runner'];
 const SUMMARY = /^(\d+) passed, (\d+) failed, (\d+) skipped, (\d+) todo$/gm;
 const COOLDOWN_MS = 20_000;
 
-function parseSamples(args) {
+type TestCounts = { passed: number; failed: number; skipped: number; todo: number };
+type RunnerName = (typeof RUNNERS)[number];
+type RunResult = {
+  name: string;
+  runner: RunnerName;
+  exitCode: number;
+  signal: NodeJS.Signals | null;
+  wallSeconds: number;
+  counts: TestCounts | null;
+  logFile: string;
+};
+type SummaryResult = Omit<RunResult, 'logFile'>;
+
+function parseSamples(args: string[]): number {
   const index = args.indexOf('--samples');
   if (index === -1) return 3;
   const value = Number(args[index + 1]);
@@ -25,7 +38,7 @@ function parseSamples(args) {
   return value;
 }
 
-function shuffle(items) {
+function shuffle<T>(items: readonly T[]): T[] {
   const shuffled = [...items];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -34,7 +47,7 @@ function shuffle(items) {
   return shuffled;
 }
 
-function median(values) {
+function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
@@ -45,14 +58,14 @@ function cooldown() {
   return new Promise((resolvePromise) => setTimeout(resolvePromise, COOLDOWN_MS));
 }
 
-function formatDuration(seconds) {
+function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${(seconds - minutes * 60).toFixed(1)}s`;
 }
 
 /** Runs one app with one runner to completion and returns its counts and wall time. */
-function runApp(name, runner, runDir, sample) {
+function runApp(name: string, runner: RunnerName, runDir: string, sample: number): Promise<RunResult> {
   const appRoot = join(benchmarksRoot, name);
   const logFile = join(runDir, `${name}-${runner}-sample-${sample}.log`);
   const reportFile = join(runDir, `${name}-${runner}-sample-${sample}.json`);
@@ -96,7 +109,7 @@ function runApp(name, runner, runDir, sample) {
   });
 }
 
-function printTable(results) {
+function printTable(results: SummaryResult[]): void {
   const header = ['app', 'runner', 'passed', 'failed', 'skipped', 'todo', 'wall', 'exit'];
   const rows = results.map((r) => [
     r.name,
@@ -109,7 +122,7 @@ function printTable(results) {
     String(r.exitCode) + (r.signal ? ` (${r.signal})` : ''),
   ]);
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((row) => row[i].length)));
-  const fmt = (row) =>
+  const fmt = (row: string[]) =>
     row
       .map((cell, i) => cell.padEnd(widths[i]))
       .join('  ')
@@ -134,13 +147,13 @@ async function main() {
   const runDir = join(tmpdir(), 'custom-test-runner-react-experimental', stamp);
   mkdirSync(runDir, { recursive: true });
 
-  const results = [];
+  const results: RunResult[] = [];
   const schedule = Array.from({ length: samples }, () =>
     shuffle(APPS.flatMap((name) => RUNNERS.map((runner) => ({ name, runner })))),
   ).flat();
   console.log(`Running ${samples} samples per app and runner in shuffled order with a 20s cooldown between runs.`);
   for (let i = 0; i < schedule.length; i++) {
-    const { name, runner } = schedule[i];
+    const { name, runner } = schedule[i]!;
     const sample = Math.floor(i / (APPS.length * RUNNERS.length)) + 1;
     console.log(`\n== sample ${sample}/${samples}: ${name} with ${runner} ==`);
     const result = await runApp(name, runner, runDir, sample);
@@ -155,16 +168,16 @@ async function main() {
     if (i < schedule.length - 1) await cooldown();
   }
 
-  const summaries = APPS.flatMap((name) =>
+  const summaries: SummaryResult[] = APPS.flatMap((name) =>
     RUNNERS.map((runner) => {
       const appResults = results.filter((result) => result.name === name && result.runner === runner);
       return {
         name,
         runner,
-        counts: appResults.at(-1)?.counts,
+        counts: appResults.at(-1)?.counts ?? null,
         exitCode: appResults.every((result) => result.exitCode === 0) ? 0 : 1,
         wallSeconds: median(appResults.map((result) => result.wallSeconds)),
-        signal: appResults.find((result) => result.signal)?.signal,
+        signal: appResults.find((result) => result.signal)?.signal ?? null,
       };
     }),
   );

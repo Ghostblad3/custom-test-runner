@@ -34,6 +34,20 @@ const MODES = {
     test: { isolate: false, vm: true, vmNative: true, historySchedule: true },
   },
 };
+type Mode = keyof typeof MODES;
+type TestCounts = { passed: number; failed: number; skipped: number; todo: number };
+type Options = { modes: Mode[]; resourcesCapture: boolean; noHistory: boolean; help: boolean; filters: string[] };
+type Resources = { elapsed: number; user: number; sys: number; peakRssMb: number };
+type RunResult = {
+  name: Mode;
+  exitCode: number;
+  signal: NodeJS.Signals | null;
+  wallSeconds: number;
+  counts: TestCounts | null;
+  resources: Resources | null;
+  logFile: string;
+};
+type SummaryResult = Omit<RunResult, 'logFile'>;
 
 const USAGE = `Usage: pnpm bench:vitestexperiment (--workers | --vm | --both) [--resourcesCapture] [--noHistory] [file-filter...]
 
@@ -45,9 +59,9 @@ const USAGE = `Usage: pnpm bench:vitestexperiment (--workers | --vm | --both) [-
   file-filter...       optional test file filters forwarded to the runner
   VITESTEXPERIMENT_DIR=<dir> override the experiment path (default: ../experiments/vitestexperiment)`;
 
-function parseArgs(argv) {
-  const selected = new Set();
-  const opts = { modes: [], resourcesCapture: false, noHistory: false, help: false, filters: [] };
+function parseArgs(argv: string[]): Options {
+  const selected = new Set<Mode>();
+  const opts: Options = { modes: [], resourcesCapture: false, noHistory: false, help: false, filters: [] };
 
   for (const arg of argv) {
     if (arg === '--') continue;
@@ -64,12 +78,12 @@ function parseArgs(argv) {
   }
 
   // Keep the order workers → vm regardless of flag order.
-  opts.modes = Object.keys(MODES).filter((name) => selected.has(name));
+  opts.modes = (Object.keys(MODES) as Mode[]).filter((name) => selected.has(name));
   return opts;
 }
 
 /** Writes a wrapper config that reuses the optimized config and overrides only the isolation settings. */
-function writeConfig(dir, name, historySchedule = true) {
+function writeConfig(dir: string, name: Mode, historySchedule = true): string {
   const file = join(dir, `${name}.config.mts`);
   const overrides = JSON.stringify({ ...MODES[name].test, historySchedule });
   writeFileSync(
@@ -84,15 +98,15 @@ function writeConfig(dir, name, historySchedule = true) {
   return file;
 }
 
-function parseTime(text) {
+function parseTime(text: string): Resources {
   // GNU time prints "Command exited with non-zero status N" before the numbers when the run fails.
   const line = text.trim().split('\n').pop();
-  const [elapsed, user, sys, maxKb] = line.trim().split(/\s+/).map(Number);
+  const [elapsed, user, sys, maxKb] = (line ?? '').trim().split(/\s+/).map(Number);
   return { elapsed, user, sys, peakRssMb: maxKb / 1024 };
 }
 
 /** Runs one mode to completion (no timeout) and returns its counts, wall time and optional resources. */
-function runMode(name, configFile, runDir, opts) {
+function runMode(name: Mode, configFile: string, runDir: string, opts: Options): Promise<RunResult> {
   const logFile = join(runDir, `${name}.log`);
   const timeFile = join(runDir, `${name}.time`);
   const useTime = opts.resourcesCapture && existsSync(GNU_TIME);
@@ -134,13 +148,13 @@ function runMode(name, configFile, runDir, opts) {
   });
 }
 
-function formatDuration(seconds) {
+function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${(seconds - minutes * 60).toFixed(1)}s`;
 }
 
-function describeRun(result) {
+function describeRun(result: RunResult): string {
   const { counts, resources } = result;
   const tests = counts
     ? `${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped, ${counts.todo} todo`
@@ -157,7 +171,7 @@ function describeRun(result) {
   return lines.join('\n');
 }
 
-function printTable(results, resourcesCapture) {
+function printTable(results: SummaryResult[], resourcesCapture: boolean): void {
   const header = ['mode', 'passed', 'failed', 'skipped', 'todo', 'wall', 'exit'];
   if (resourcesCapture) header.push('peak RSS', 'cpu user', 'cpu sys');
   const rows = results.map((r) => {
@@ -180,7 +194,7 @@ function printTable(results, resourcesCapture) {
     return row;
   });
   const widths = header.map((h, i) => Math.max(h.length, ...rows.map((row) => row[i].length)));
-  const fmt = (row) =>
+  const fmt = (row: string[]) =>
     row
       .map((cell, i) => cell.padEnd(widths[i]))
       .join('  ')
@@ -214,7 +228,7 @@ async function main() {
   const configDir = mkdtempSync(join(tmpdir(), 'ctr-vitestexperiment-config-'));
 
   try {
-    const results = [];
+    const results: RunResult[] = [];
     for (const name of opts.modes) {
       const configFile = writeConfig(configDir, name, !opts.noHistory);
       const title = opts.noHistory
