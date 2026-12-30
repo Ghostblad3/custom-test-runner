@@ -1,7 +1,7 @@
-import { inspect } from 'node:util'
-import { Assertion, util } from 'chai'
-import { closeTo, coreMatchers } from './core.js'
-import { equals, equalityTesters, subset, type Tester } from './equality.js'
+import { inspect } from 'node:util';
+import { Assertion, util } from 'chai';
+import { closeTo, coreMatchers } from './core.js';
+import { equals, equalityTesters, subset, type Tester } from './equality.js';
 
 const state = {
   assertionCalls: 0,
@@ -10,7 +10,7 @@ const state = {
   isExpectingAssertions: false,
   suppressedErrors: [] as Error[],
   currentTestName: '',
-}
+};
 
 const utils = {
   printExpected: inspect,
@@ -36,23 +36,23 @@ const utils = {
   RECEIVED_COLOR: String,
   BOLD_WEIGHT: String,
   DIM_COLOR: String,
-}
+};
 
 export interface MatcherContext extends Readonly<typeof state> {
-  equals: typeof equals
-  customTesters: Tester[]
-  isNot: boolean
-  promise: string
-  utils: typeof utils
+  equals: typeof equals;
+  customTesters: Tester[];
+  isNot: boolean;
+  promise: string;
+  utils: typeof utils;
 }
 
 interface MatchResult {
-  pass: boolean
-  message(): string
+  pass: boolean;
+  message(): string;
 }
 
-type Matcher = (this: MatcherContext, ...args: never[]) => MatchResult | Promise<MatchResult>
-const registry = new Map<string, Matcher>()
+type Matcher = (this: MatcherContext, ...args: never[]) => MatchResult | Promise<MatchResult>;
+const registry = new Map<string, Matcher>();
 
 /**
  * Creates the context passed to a matcher invocation.
@@ -61,7 +61,7 @@ const registry = new Map<string, Matcher>()
  * @returns The MatcherContext produced by createMatcherContext.
  */
 function createMatcherContext(isNot: boolean, promise: string): MatcherContext {
-  return { ...state, equals, customTesters: equalityTesters, isNot, promise, utils }
+  return { ...state, equals, customTesters: equalityTesters, isNot, promise, utils };
 }
 
 /**
@@ -74,11 +74,11 @@ function createMatcherContext(isNot: boolean, promise: string): MatcherContext {
  * @returns The value returned by this function (void | Promise<void>).
  */
 export function invokeMatcher(name: string, value: unknown, args: unknown[], negate: boolean, promise = '') {
-  const matcher = registry.get(name)
+  const matcher = registry.get(name);
 
-  if (!matcher) throw new TypeError(`Unknown matcher: ${name}`)
+  if (!matcher) throw new TypeError(`Unknown matcher: ${name}`);
 
-  const matcherResult = Reflect.apply(matcher, createMatcherContext(negate, promise), [value, ...args])
+  const matcherResult = Reflect.apply(matcher, createMatcherContext(negate, promise), [value, ...args]);
 
   /**
    * Validates a matcher result and updates assertion counters.
@@ -86,16 +86,16 @@ export function invokeMatcher(name: string, value: unknown, args: unknown[], neg
    * @returns The value returned by this function (void).
    */
   function checkMatcherResult(outcome: MatchResult) {
-    if (typeof outcome?.pass !== 'boolean') throw new TypeError(`Invalid matcher result from ${name}`)
+    if (typeof outcome?.pass !== 'boolean') throw new TypeError(`Invalid matcher result from ${name}`);
 
-    state.assertionCalls++
+    state.assertionCalls++;
 
-    if (outcome.pass === negate) throw new Error(outcome.message())
+    if (outcome.pass === negate) throw new Error(outcome.message());
 
-    state.numPassingAsserts++
+    state.numPassingAsserts++;
   }
 
-  return matcherResult instanceof Promise ? matcherResult.then(checkMatcherResult) : checkMatcherResult(matcherResult)
+  return matcherResult instanceof Promise ? matcherResult.then(checkMatcherResult) : checkMatcherResult(matcherResult);
 }
 
 /**
@@ -121,7 +121,7 @@ function createAsymmetricMatchers(negate: boolean) {
       asymmetricMatch: (value: unknown) => matchesValue(value) !== negate,
       toString: () => name,
       toAsymmetricMatcher: () => name,
-    }
+    };
   }
 
   return {
@@ -190,7 +190,7 @@ function createAsymmetricMatchers(negate: boolean) {
      */
     closeTo: (expected: number, precision?: number) =>
       createAsymmetricMatcher('CloseTo', (value) => typeof value === 'number' && closeTo(value, expected, precision)),
-  }
+  };
 }
 
 /**
@@ -200,19 +200,19 @@ function createAsymmetricMatchers(negate: boolean) {
  */
 function installMatchers(matchers: Record<string, Matcher>) {
   for (const [name, matcher] of Object.entries(matchers)) {
-    registry.set(name, matcher)
+    registry.set(name, matcher);
     /**
      * function.
      * @param args Arguments supplied to the function or mock call.
      * @returns The value produced by this function.
      */
     Assertion.addMethod(name, function (...args: unknown[]) {
-      return invokeMatcher(name, util.flag(this, 'object'), args, !!util.flag(this, 'negate'))
-    })
+      return invokeMatcher(name, util.flag(this, 'object'), args, !!util.flag(this, 'negate'));
+    });
   }
 }
 
-installMatchers(coreMatchers)
+installMatchers(coreMatchers);
 
 export const assertionApi = {
   ...createAsymmetricMatchers(false),
@@ -224,7 +224,7 @@ export const assertionApi = {
    * @returns The value returned by this function (void).
    */
   setState(update: Partial<typeof state>) {
-    Object.assign(state, update)
+    Object.assign(state, update);
   },
   /**
    * Sets the exact number of assertions expected for the current test.
@@ -232,14 +232,14 @@ export const assertionApi = {
    * @returns The value returned by this function (void).
    */
   assertions(count: number) {
-    state.expectedAssertionsNumber = count
+    state.expectedAssertionsNumber = count;
   },
   /**
    * Requires at least one assertion in the current test.
    * @returns Nothing.
    */
   hasAssertions() {
-    state.isExpectingAssertions = true
+    state.isExpectingAssertions = true;
   },
   /**
    * Adds custom testers to the shared deep equality tester list.
@@ -247,7 +247,7 @@ export const assertionApi = {
    * @returns The value returned by this function (void).
    */
   addEqualityTesters(testers: Tester[]) {
-    equalityTesters.push(...testers)
+    equalityTesters.push(...testers);
   },
   /**
    * Registers matcher methods and their asymmetric matcher forms.
@@ -256,11 +256,11 @@ export const assertionApi = {
    * @returns The value returned by this function (void).
    */
   extend(this: object, matchers: Record<string, Matcher>) {
-    installMatchers(matchers)
+    installMatchers(matchers);
 
     for (const [name, matcher] of Object.entries(matchers)) {
       for (const inverse of [false, true]) {
-        const target = inverse ? assertionApi.not : this
+        const target = inverse ? assertionApi.not : this;
 
         Reflect.set(target, name, (...args: unknown[]) => ({
           $$typeof: Symbol.for('jest.asymmetricMatcher'),
@@ -272,28 +272,28 @@ export const assertionApi = {
            * @returns The value returned by this function (boolean).
            */
           asymmetricMatch(value: unknown) {
-            const matcherResult = Reflect.apply(matcher, createMatcherContext(inverse, ''), [value, ...args])
+            const matcherResult = Reflect.apply(matcher, createMatcherContext(inverse, ''), [value, ...args]);
 
-            if (matcherResult instanceof Promise) throw new TypeError('Asymmetric matchers must be synchronous')
+            if (matcherResult instanceof Promise) throw new TypeError('Asymmetric matchers must be synchronous');
 
-            return matcherResult.pass !== inverse
+            return matcherResult.pass !== inverse;
           },
-        }))
+        }));
       }
     }
   },
-}
+};
 
 /** Collects suppressed errors and unmet assertion count requirements. */
 export function assertionErrors() {
-  const { assertionCalls, expectedAssertionsNumber, isExpectingAssertions, suppressedErrors } = state
-  const errors = [...suppressedErrors]
+  const { assertionCalls, expectedAssertionsNumber, isExpectingAssertions, suppressedErrors } = state;
+  const errors = [...suppressedErrors];
 
   if (expectedAssertionsNumber !== null && expectedAssertionsNumber !== assertionCalls) {
-    errors.push(new Error(`Expected ${expectedAssertionsNumber} assertions, received ${assertionCalls}`))
+    errors.push(new Error(`Expected ${expectedAssertionsNumber} assertions, received ${assertionCalls}`));
   }
 
-  if (isExpectingAssertions && !assertionCalls) errors.push(new Error('Expected at least one assertion'))
+  if (isExpectingAssertions && !assertionCalls) errors.push(new Error('Expected at least one assertion'));
 
-  return errors
+  return errors;
 }

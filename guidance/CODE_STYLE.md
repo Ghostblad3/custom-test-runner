@@ -4,6 +4,8 @@ These conventions apply across the repository. Follow them when writing or editi
 
 ## Readability and spacing
 
+End statements with semicolons. Oxfmt enforces this convention.
+
 Do not stack statements. Separate statements with a blank line:
 
 - Before every `return`, `throw`, `if`, `for`, `while`, `try`, `switch`, function, and class.
@@ -13,19 +15,19 @@ Do not stack statements. Separate statements with a blank line:
 Consecutive imports, consecutive `const`/`let` declarations, consecutive single-line expression statements, and consecutive single-line `if` guards may stay together.
 
 ```ts
-const hooks = suite.hooks[type]
+const hooks = suite.hooks[type];
 
 for (let i = 0, n = hooks.length; i < n; i++) {
-  const { callback, timeout } = hooks[i]
+  const { callback, timeout } = hooks[i];
 
   try {
-    await within(callback, timeout ?? hookTimeout, type)
+    await within(callback, timeout ?? hookTimeout, type);
   } catch (error) {
-    errors.push(error)
+    errors.push(error);
   }
 }
 
-return errors
+return errors;
 ```
 
 ## Names and documentation
@@ -46,7 +48,7 @@ return errors
 
   ```ts
   for (let i = 0, n = items.length; i < n; i++) {
-    const item = items[i]
+    const item = items[i];
   }
   ```
 

@@ -1,5 +1,5 @@
-import { assertions, taskScope } from './context.js'
-import type { Callback, Mode, Suite } from './types.js'
+import { assertions, taskScope } from './context.js';
+import type { Callback, Mode, Suite } from './types.js';
 
 /**
  * Creates an empty suite node for the collection tree.
@@ -18,7 +18,7 @@ export function createSuite(name: string, mode: Mode, parent?: Suite, body?: Cal
     body,
     children: [],
     hooks: { beforeAll: [], afterAll: [], beforeEach: [], afterEach: [] },
-  }
+  };
 }
 
 /**
@@ -28,14 +28,14 @@ export function createSuite(name: string, mode: Mode, parent?: Suite, body?: Cal
  */
 export function collect(): Suite {
   if (assertions.getStore()) {
-    throw new Error('Tests and hooks must be registered during collection')
+    throw new Error('Tests and hooks must be registered during collection');
   }
 
-  const scope = taskScope.getStore()
+  const scope = taskScope.getStore();
 
-  if (!scope) throw new Error('Tests and hooks must be registered in a test file or setup file')
+  if (!scope) throw new Error('Tests and hooks must be registered in a test file or setup file');
 
-  return scope
+  return scope;
 }
 
 /**
@@ -44,5 +44,5 @@ export function collect(): Suite {
  * @returns The callback's result.
  */
 export function withCollection<T>(callback: () => T): T {
-  return taskScope.run(createSuite('', 'run'), callback)
+  return taskScope.run(createSuite('', 'run'), callback);
 }

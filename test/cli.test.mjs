@@ -1,31 +1,31 @@
-import assert from 'node:assert/strict'
-import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
-import { test } from 'node:test'
-import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
-import { createContext, Script } from 'node:vm'
-import { compileModule } from '../dist/vm-compiler.js'
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { createContext, Script } from 'node:vm';
+import { compileModule } from '../dist/vm-compiler.js';
 
-const exec = promisify(execFile)
-const root = fileURLToPath(new URL('../', import.meta.url))
-const cli = join(root, 'dist', 'cli.js')
+const exec = promisify(execFile);
+const root = fileURLToPath(new URL('../', import.meta.url));
+const cli = join(root, 'dist', 'cli.js');
 
 async function fixture(t, files) {
-  const cwd = await mkdtemp(join(root, '.fixture-'))
-  t.after(() => rm(cwd, { force: true, recursive: true }))
+  const cwd = await mkdtemp(join(root, '.fixture-'));
+  t.after(() => rm(cwd, { force: true, recursive: true }));
   for (const [file, contents] of Object.entries(files)) {
-    const path = join(cwd, file)
-    await mkdir(dirname(path), { recursive: true })
-    await writeFile(path, contents)
+    const path = join(cwd, file);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, contents);
   }
   const runWithEnv = (env, ...args) =>
     exec(process.execPath, [cli, 'run', ...args], {
       cwd,
       env: { ...process.env, NO_COLOR: '1', ...env },
-    })
-  return { cwd, run: (...args) => runWithEnv({}, ...args), runWithEnv }
+    });
+  return { cwd, run: (...args) => runWithEnv({}, ...args), runWithEnv };
 }
 
 test('polls thrown errors and pending promises with real and fake timers', async (t) => {
@@ -54,11 +54,11 @@ test('polls thrown errors and pending promises with real and fake timers', async
         }
       })
     `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /2 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /2 passed, 0 failed/);
+});
 
 test('passes intact rows and test context to .for and resets per-attempt state', async (t) => {
   const { cwd, run } = await fixture(t, {
@@ -91,16 +91,16 @@ test('passes intact rows and test context to .for and resets per-attempt state',
         'after', 'cleanup', 'after', 'cleanup', 'after', 'row cleanup', 'after',
       ]))
     `,
-  })
-  const { stdout, stderr } = await run('-u')
-  assert.equal(stderr, '')
-  assert.match(stdout, /passed attempts.test.ts > row 0/)
-  assert.match(stdout, /passed attempts.test.ts > object/)
-  assert.match(stdout, /3 passed, 0 failed/)
+  });
+  const { stdout, stderr } = await run('-u');
+  assert.equal(stderr, '');
+  assert.match(stdout, /passed attempts.test.ts > row 0/);
+  assert.match(stdout, /passed attempts.test.ts > object/);
+  assert.match(stdout, /3 passed, 0 failed/);
   assert.deepEqual(JSON.parse(await readFile(join(cwd, '__snapshots__/attempts.test.ts.snap'), 'utf8')), {
     'retries 1': '2',
-  })
-})
+  });
+});
 
 test('shares fetch constructors with Node without breaking abortable DOM listeners', async (t) => {
   const { run } = await fixture(t, {
@@ -123,9 +123,9 @@ test('shares fetch constructors with Node without breaking abortable DOM listene
         expect(request.signal.reason).toBe('done')
       })
     `,
-  })
-  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
-})
+  });
+  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/);
+});
 
 for (const environment of ['jsdom', 'happy-dom']) {
   test(`delivers BroadcastChannel messages under the ${environment} environment with Vitest aliased`, async (t) => {
@@ -144,17 +144,17 @@ for (const environment of ['jsdom', 'happy-dom']) {
           b.close()
         })
       `,
-    })
-    const { stdout, stderr } = await run('--environment', environment, '--vitest-alias')
-    assert.equal(stderr, '')
-    assert.match(stdout, /1 passed, 0 failed/)
-  })
+    });
+    const { stdout, stderr } = await run('--environment', environment, '--vitest-alias');
+    assert.equal(stderr, '');
+    assert.match(stdout, /1 passed, 0 failed/);
+  });
 }
 
 test('reads static Vitest snapshots, preserves their format on update, and rejects expressions', async (t) => {
-  const header = '// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\n'
-  const snapshot = '__snapshots__/external.test.ts.snap'
-  const original = header + 'exports[`legacy > value 1`] = `\n{\n  "named": [Function],\n}\n`;\n'
+  const header = '// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html\n\n';
+  const snapshot = '__snapshots__/external.test.ts.snap';
+  const original = header + 'exports[`legacy > value 1`] = `\n{\n  "named": [Function],\n}\n`;\n';
   const { cwd, run } = await fixture(t, {
     'vm.config.mjs': 'export default { test: { isolate: false, vm: true } }',
     'external.test.ts': `
@@ -162,21 +162,21 @@ test('reads static Vitest snapshots, preserves their format on update, and rejec
       test('legacy', () => expect({ named() {} }).toMatchSnapshot('value'))
     `,
     [snapshot]: original,
-  })
-  const path = join(cwd, snapshot)
-  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
-  assert.match((await run('--vitest-alias', '--config', 'vm.config.mjs')).stdout, /1 passed, 0 failed/)
-  assert.equal(await readFile(path, 'utf8'), original)
-  await writeFile(path, original.replace('[Function]', 'old value'))
-  await run('--vitest-alias', '-u')
-  assert.ok((await readFile(path, 'utf8')).startsWith(header))
-  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/)
-  await writeFile(path, header + 'exports[`legacy > value 1`] = `${process.exit(0)}`;\n')
+  });
+  const path = join(cwd, snapshot);
+  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/);
+  assert.match((await run('--vitest-alias', '--config', 'vm.config.mjs')).stdout, /1 passed, 0 failed/);
+  assert.equal(await readFile(path, 'utf8'), original);
+  await writeFile(path, original.replace('[Function]', 'old value'));
+  await run('--vitest-alias', '-u');
+  assert.ok((await readFile(path, 'utf8')).startsWith(header));
+  assert.match((await run('--vitest-alias')).stdout, /1 passed, 0 failed/);
+  await writeFile(path, header + 'exports[`legacy > value 1`] = `${process.exit(0)}`;\n');
   await assert.rejects(
     run('--vitest-alias'),
     (error) => error.code === 1 && /Unsupported snapshot entry/.test(error.stderr),
-  )
-})
+  );
+});
 
 test('uses native CommonJS interop for generated ESM bundles imported by file URL', async (t) => {
   const { run } = await fixture(t, {
@@ -191,10 +191,10 @@ test('uses native CommonJS interop for generated ESM bundles imported by file UR
     'generated.mjs': `import cjs from 'fixture-cjs'; export default cjs.value`,
     'node_modules/fixture-cjs/package.json': '{"main":"index.js"}',
     'node_modules/fixture-cjs/index.js': `module.exports = { value: 'native' }`,
-  })
-  const { stdout } = await run('--vitest-alias')
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout } = await run('--vitest-alias');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('only skips Vite transforms for file URLs explicitly listed in ssr.external', async (t) => {
   const { run, runWithEnv } = await fixture(t, {
@@ -225,10 +225,10 @@ test('only skips Vite transforms for file URLs explicitly listed in ssr.external
     `,
     'generated.js': `export default 'original'; export const bytes = Buffer.from('native')`,
     'local.js': `export default 'original'`,
-  })
-  assert.match((await run()).stdout, /1 passed, 0 failed/)
-  assert.match((await runWithEnv({ TEST_VM: '1' })).stdout, /1 passed, 0 failed/)
-})
+  });
+  assert.match((await run()).stdout, /1 passed, 0 failed/);
+  assert.match((await runWithEnv({ TEST_VM: '1' })).stdout, /1 passed, 0 failed/);
+});
 
 test('allows native Vite dependencies without falling back from the shared VM context', async (t) => {
   const { run } = await fixture(t, {
@@ -259,10 +259,10 @@ test('allows native Vite dependencies without falling back from the shared VM co
         globalThis.__vmNativeFile = true
       })
     `,
-  })
+  });
 
-  assert.match((await run('--maxWorkers', '1')).stdout, /1 passed, 0 failed/)
-})
+  assert.match((await run('--maxWorkers', '1')).stdout, /1 passed, 0 failed/);
+});
 
 test('runs every file of a worker in one shared VM context with isolate false and vm true', async (t) => {
   const { run } = await fixture(t, {
@@ -284,19 +284,19 @@ test('runs every file of a worker in one shared VM context with isolate false an
         expect(runInThisContext('globalThis.__sharedAcrossFiles')).toBeUndefined()
       })
     `,
-  })
+  });
 
-  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
-})
+  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/);
+});
 
 test('rejects vm with isolate true', async (t) => {
   const { run } = await fixture(t, {
     'custom-test-runner.config.ts': `export default { test: { isolate: true, vm: true } }`,
     'a.test.ts': `import { test } from 'custom-test-runner'\ntest('a', () => {})`,
-  })
+  });
 
-  await assert.rejects(run(), /vm requires isolate: false/)
-})
+  await assert.rejects(run(), /vm requires isolate: false/);
+});
 
 test('collects nested asynchronous suites after the test module initializes', async (t) => {
   const { run } = await fixture(t, {
@@ -310,12 +310,12 @@ test('collects nested asynchronous suites after the test module initializes', as
       })
       const values = ['registered']
     `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /passed suites\.test\.ts > outer > inner > registered/)
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /passed suites\.test\.ts > outer > inner > registered/);
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('supports Vitest spy aliases, inline snapshot formatting, and node export conditions', async (t) => {
   const { run } = await fixture(t, {
@@ -342,11 +342,11 @@ test('supports Vitest spy aliases, inline snapshot formatting, and node export c
         expect(() => { throw new Error('test error') }).toThrowErrorMatchingInlineSnapshot('[Error: test error]')
       })
     `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('bounds live isolated workers and gives every worker exactly one file', async (t) => {
   const { cwd, runWithEnv } = await fixture(t, {
@@ -390,7 +390,7 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
       `,
       ]),
     ),
-  })
+  });
   for (const [environment, workers, single] of [
     ['node', 1, false],
     ['node', 4, false],
@@ -398,7 +398,7 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
     ['jsdom', 8, true],
   ]) {
     await t.test(`${environment}, ${workers} workers, ${single ? 1 : 12} files`, async () => {
-      const count = single ? 1 : 12
+      const count = single ? 1 : 12;
       const { stdout, stderr } = await runWithEnv(
         { NODE_OPTIONS: `--import=${JSON.stringify(join(cwd, 'track-workers.mjs'))}` },
         '--environment',
@@ -406,18 +406,18 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
         '--maxWorkers',
         String(workers),
         ...(single ? ['sample-0.test.ts'] : []),
-      )
-      assert.equal(stderr, '')
-      assert.match(stdout, new RegExp(`${count} passed, 0 failed, 0 skipped, 0 todo`))
-      const { live, peak, runs } = JSON.parse(await readFile(join(cwd, 'workers.json'), 'utf8'))
-      assert.equal(live, 0)
-      assert.ok(peak > 0 && peak <= Math.min(workers, count), `peak live workers: ${peak}`)
-      assert.equal(runs.length, count)
-      assert.ok(runs.every((files) => files.length === 1))
-      assert.equal(new Set(runs.flat()).size, count)
-    })
+      );
+      assert.equal(stderr, '');
+      assert.match(stdout, new RegExp(`${count} passed, 0 failed, 0 skipped, 0 todo`));
+      const { live, peak, runs } = JSON.parse(await readFile(join(cwd, 'workers.json'), 'utf8'));
+      assert.equal(live, 0);
+      assert.ok(peak > 0 && peak <= Math.min(workers, count), `peak live workers: ${peak}`);
+      assert.equal(runs.length, count);
+      assert.ok(runs.every((files) => files.length === 1));
+      assert.equal(new Set(runs.flat()).size, count);
+    });
   }
-})
+});
 
 test('re-evaluates modules evicted after a mocking file in a reused worker', async (t) => {
   const { run } = await fixture(t, {
@@ -447,10 +447,10 @@ test('re-evaluates modules evicted after a mocking file in a reused worker', asy
         expect(read()).toBe(1)
       })
     `,
-  })
+  });
 
-  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
-})
+  assert.match((await run('--maxWorkers', '1')).stdout, /2 passed, 0 failed/);
+});
 
 test('prefetches imports ahead of a worker and keeps one module instance per worker', async (t) => {
   const { runWithEnv } = await fixture(t, {
@@ -474,13 +474,13 @@ test('prefetches imports ahead of a worker and keeps one module instance per wor
         expect(state.count).toBe(2)
       })
     `,
-  })
-  const { stdout, stderr } = await runWithEnv({ CTR_WORKER_STATS: '1' }, '--maxWorkers', '1')
+  });
+  const { stdout, stderr } = await runWithEnv({ CTR_WORKER_STATS: '1' }, '--maxWorkers', '1');
 
-  assert.match(stdout, /2 passed, 0 failed/)
-  const stats = JSON.parse(stderr.match(/\[ctr-worker-stats\] (.*)/)[1])
-  assert.ok(stats.prefetched > 0, 'the parent should prefetch imports ahead of the worker')
-})
+  assert.match(stdout, /2 passed, 0 failed/);
+  const stats = JSON.parse(stderr.match(/\[ctr-worker-stats\] (.*)/)[1]);
+  assert.ok(stats.prefetched > 0, 'the parent should prefetch imports ahead of the worker');
+});
 
 test('shares the environment and dependency cache only with test.isolate disabled', async (t) => {
   const { runWithEnv } = await fixture(t, {
@@ -533,50 +533,50 @@ test('shares the environment and dependency cache only with test.isolate disable
         expect(globalThis.setupCount).toBe(1)
       })
     `,
-  })
+  });
   for (const [config, shared] of [
     ['shared.config.ts', 'yes'],
     ['isolated.config.ts', 'no'],
   ]) {
-    const { stdout, stderr } = await runWithEnv({ SHARED: shared }, '--maxWorkers', '1', '--config', config)
-    assert.equal(stderr, '')
-    assert.match(stdout, /3 passed, 0 failed/)
+    const { stdout, stderr } = await runWithEnv({ SHARED: shared }, '--maxWorkers', '1', '--config', config);
+    assert.equal(stderr, '');
+    assert.match(stdout, /3 passed, 0 failed/);
   }
-})
+});
 
 test('VM compilation reuses scripts but binds each wrapper to its own global and imports', async (t) => {
-  const run = t.mock.method(Script.prototype, 'runInContext')
-  const first = createContext()
-  const second = createContext()
-  const code = 'globalThis.value = await load() + 1'
-  const a = compileModule(first, 'shared.ts', code, 'load')
-  const b = compileModule(second, 'shared.ts', code, 'load')
-  assert.equal(run.mock.calls[0].this, run.mock.calls[1].this)
-  await a(async () => 10)
-  await b(async () => 20)
-  assert.equal(first.value, 11)
-  assert.equal(second.value, 21)
+  const run = t.mock.method(Script.prototype, 'runInContext');
+  const first = createContext();
+  const second = createContext();
+  const code = 'globalThis.value = await load() + 1';
+  const a = compileModule(first, 'shared.ts', code, 'load');
+  const b = compileModule(second, 'shared.ts', code, 'load');
+  assert.equal(run.mock.calls[0].this, run.mock.calls[1].this);
+  await a(async () => 10);
+  await b(async () => 20);
+  assert.equal(first.value, 11);
+  assert.equal(second.value, 21);
 
-  const changed = compileModule(second, 'shared.ts', code.replace('+ 1', '+ 2'), 'load')
-  await changed(async () => 20)
-  assert.equal(second.value, 22)
-})
+  const changed = compileModule(second, 'shared.ts', code.replace('+ 1', '+ 2'), 'load');
+  await changed(async () => 20);
+  assert.equal(second.value, 22);
+});
 
 test('VM compilation evicts cold modules before recently reused ones', (t) => {
-  const run = t.mock.method(Script.prototype, 'runInContext')
-  const context = createContext()
+  const run = t.mock.method(Script.prototype, 'runInContext');
+  const context = createContext();
   const script = (id) => {
-    compileModule(context, id, 'return 1', '')
-    return run.mock.calls.at(-1).this
-  }
-  const cold = script('cold')
-  const hot = script('hot')
+    compileModule(context, id, 'return 1', '');
+    return run.mock.calls.at(-1).this;
+  };
+  const cold = script('cold');
+  const hot = script('hot');
   for (let i = 0; i < 512; i++) {
-    script(`module-${i}`)
-    assert.equal(script('hot'), hot)
+    script(`module-${i}`);
+    assert.equal(script('hot'), hot);
   }
-  assert.notEqual(script('cold'), cold)
-})
+  assert.notEqual(script('cold'), cold);
+});
 
 test('spies on live re-exports and restores them before the next test', async (t) => {
   const { run } = await fixture(t, {
@@ -596,11 +596,11 @@ test('spies on live re-exports and restores them before the next test', async (t
       })
       test('calls the original again', () => expect(read()).toBe('original'))
     `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /2 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /2 passed, 0 failed/);
+});
 
 test('runs test cleanup in reverse order after afterEach even on failure', async (t) => {
   const { run } = await fixture(t, {
@@ -615,13 +615,13 @@ test('runs test cleanup in reverse order after afterEach even on failure', async
         throw new Error('intentional test failure')
       })
     `,
-  })
+  });
   await assert.rejects(run(), ({ stdout, stderr }) => {
-    assert.match(stdout + stderr, /intentional test failure/)
-    assert.match(stdout, /0 passed, 1 failed/)
-    return true
-  })
-})
+    assert.match(stdout + stderr, /intentional test failure/);
+    assert.match(stdout, /0 passed, 1 failed/);
+    return true;
+  });
+});
 
 test('shares the DOM timer with the test global and starts at the current time', async (t) => {
   const { run } = await fixture(t, {
@@ -649,11 +649,11 @@ test('shares the DOM timer with the test global and starts at the current time',
         expect(setTimeout).toBe(realSetTimeout)
       })
     `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /2 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /2 passed, 0 failed/);
+});
 
 test('collects TypeScript suites, supports matchers and timers, and filters test names', async (t) => {
   const { run } = await fixture(t, {
@@ -699,13 +699,13 @@ test('collects TypeScript suites, supports matchers and timers, and filters test
         it.todo('write later')
       })
     `,
-  })
-  const { stdout, stderr } = await run('-t', '1 yields 3|table')
-  assert.equal(stderr, '')
-  assert.match(stdout, /passed numbers\.test\.ts > numbers > 1 yields 3/)
-  assert.match(stdout, /passed numbers\.test\.ts > numbers > table: 2 yields 4/)
-  assert.match(stdout, /2 passed, 0 failed, 1 skipped, 1 todo/)
-})
+  });
+  const { stdout, stderr } = await run('-t', '1 yields 3|table');
+  assert.equal(stderr, '');
+  assert.match(stdout, /passed numbers\.test\.ts > numbers > 1 yields 3/);
+  assert.match(stdout, /passed numbers\.test\.ts > numbers > table: 2 yields 4/);
+  assert.match(stdout, /2 passed, 0 failed, 1 skipped, 1 todo/);
+});
 
 test('reports soft assertion failures and test timeouts', async (t) => {
   const { run } = await fixture(t, {
@@ -718,17 +718,17 @@ test('reports soft assertion failures and test timeouts', async (t) => {
       })
       test('hangs', () => new Promise(() => {}), 25)
     `,
-  })
+  });
   await assert.rejects(run(), (error) => {
-    assert.equal(error.code, 1)
-    assert.match(error.stderr, /first failure/)
-    assert.match(error.stderr, /second failure/)
-    assert.match(error.stderr, /async failure/)
-    assert.match(error.stderr, /hangs timed out after 25 ms/)
-    assert.match(error.stdout, /0 passed, 2 failed/)
-    return true
-  })
-})
+    assert.equal(error.code, 1);
+    assert.match(error.stderr, /first failure/);
+    assert.match(error.stderr, /second failure/);
+    assert.match(error.stderr, /async failure/);
+    assert.match(error.stderr, /hangs timed out after 25 ms/);
+    assert.match(error.stdout, /0 passed, 2 failed/);
+    return true;
+  });
+});
 
 test('renders React with both isolated DOM environments and a Vite alias', async (t) => {
   const dom = `
@@ -742,7 +742,7 @@ test('renders React with both isolated DOM environments and a Vite alias', async
       fireEvent.click(button)
       expect(button.textContent).toBe('Count: 1')
     })
-  `
+  `;
   const { run, runWithEnv } = await fixture(t, {
     'vite.config.ts': `
       import { fileURLToPath } from 'node:url'
@@ -771,13 +771,13 @@ test('renders React with both isolated DOM environments and a Vite alias', async
       import { test, expect } from 'custom-test-runner'
       test('no DOM globals', () => expect(typeof document).toBe('undefined'))
     `,
-  })
-  const { stdout, stderr } = await run('--maxWorkers', '2')
-  assert.equal(stderr, '')
-  assert.match(stdout, /4 passed, 0 failed/)
-  const vm = await runWithEnv({ TEST_VM: '1' }, '--maxWorkers', '1')
-  assert.match(vm.stdout, /4 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run('--maxWorkers', '2');
+  assert.equal(stderr, '');
+  assert.match(stdout, /4 passed, 0 failed/);
+  const vm = await runWithEnv({ TEST_VM: '1' }, '--maxWorkers', '1');
+  assert.match(vm.stdout, /4 passed, 0 failed/);
+});
 
 for (const environment of ['jsdom', 'happy-dom']) {
   test(`loads ${environment} from the cached bundle`, async (t) => {
@@ -809,16 +809,16 @@ for (const environment of ['jsdom', 'happy-dom']) {
           expect(typeof XMLHttpRequest).toBe('function')
         })
       `,
-    })
+    });
     // Warm the cache, then use the file override to exercise a non-prewarmed worker.
-    await run('--environment', environment)
+    await run('--environment', environment);
     const { stdout, stderr } = await runWithEnv({
       CHECK_DOM_LOADS: '1',
       NODE_OPTIONS: `--import=${JSON.stringify(join(cwd, 'track-dom.mjs'))}`,
-    })
-    assert.equal(stderr, '')
-    assert.match(stdout, /1 passed, 0 failed/)
-  })
+    });
+    assert.equal(stderr, '');
+    assert.match(stdout, /1 passed, 0 failed/);
+  });
 }
 
 test('hoists factory mocks above static imports without leaking across files', async (t) => {
@@ -850,13 +850,13 @@ test('hoists factory mocks above static imports without leaking across files', a
         expect((await import('./value')).value).toBe('actual')
       })
     `,
-  })
-  const { stdout, stderr } = await run('--maxWorkers', '2', '-u')
-  assert.equal(stderr, '')
-  assert.match(stdout, /2 passed, 0 failed/)
-  const updated = await readFile(join(cwd, 'mock.test.ts'), 'utf8')
-  assert.ok(updated.includes(String.raw`expect(value).toMatchInlineSnapshot("\"mock\"")`))
-})
+  });
+  const { stdout, stderr } = await run('--maxWorkers', '2', '-u');
+  assert.equal(stderr, '');
+  assert.match(stdout, /2 passed, 0 failed/);
+  const updated = await readFile(join(cwd, 'mock.test.ts'), 'utf8');
+  assert.ok(updated.includes(String.raw`expect(value).toMatchInlineSnapshot("\"mock\"")`));
+});
 
 test('resetModules preserves source maps for existing imports and reevaluates dependencies', async (t) => {
   const { run } = await fixture(t, {
@@ -876,20 +876,20 @@ test('resetModules preserves source maps for existing imports and reevaluates de
         expect((await import('./entry')).state).toBe(fresh.state)
       })
     `,
-  })
-  const { stdout } = await run()
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout } = await run();
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('rewrites mock hoists from new Vite source when the module ID is unchanged', async () => {
-  const { createHoistTransform } = await import('../dist/modules/hoists.js')
-  const rewrite = createHoistTransform()
-  const id = '/example.js'
-  const source = (target) => `const value = await __vite_ssr_import__("./value");\nvi.mock("${target}");`
-  assert.ok(rewrite(source('./first'), id).startsWith('vi.mock("./first");\n'))
-  assert.ok(rewrite(source('./second'), id).startsWith('vi.mock("./second");\n'))
-  assert.equal(rewrite('export const value = 42', id), 'export const value = 42')
-})
+  const { createHoistTransform } = await import('../dist/modules/hoists.js');
+  const rewrite = createHoistTransform();
+  const id = '/example.js';
+  const source = (target) => `const value = await __vite_ssr_import__("./value");\nvi.mock("${target}");`;
+  assert.ok(rewrite(source('./first'), id).startsWith('vi.mock("./first");\n'));
+  assert.ok(rewrite(source('./second'), id).startsWith('vi.mock("./second");\n'));
+  assert.equal(rewrite('export const value = 42', id), 'export const value = 42');
+});
 
 test('discovers manual mocks beside local modules and at the project root for packages', async (t) => {
   const { run } = await fixture(t, {
@@ -910,11 +910,11 @@ test('discovers manual mocks beside local modules and at the project root for pa
               expect((await import('./local')).local).toBe('factory wins')
             })
           `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('intercepts direct and transitive CommonJS requires and supports unmocking', async (t) => {
   const { run } = await fixture(t, {
@@ -948,12 +948,12 @@ test('intercepts direct and transitive CommonJS requires and supports unmocking'
               expect(eager.value).toBe('hoisted from ESM')
             })
           `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /2 passed, 0 failed/)
-  assert.match((await run('--config', 'vm.config.ts', '--maxWorkers', '1')).stdout, /2 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /2 passed, 0 failed/);
+  assert.match((await run('--config', 'vm.config.ts', '--maxWorkers', '1')).stdout, /2 passed, 0 failed/);
+});
 
 test('mocks class constructors, methods, and accessors without running the originals', async (t) => {
   const { run } = await fixture(t, {
@@ -983,11 +983,11 @@ test('mocks class constructors, methods, and accessors without running the origi
               expect(client.method).toHaveBeenCalledTimes(1)
             })
           `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 test('shares asymmetric equality across Chai matchers, collections and mock calls', async (t) => {
   const { run } = await fixture(t, {
     'equality.test.ts': `
@@ -1020,10 +1020,10 @@ test('shares asymmetric equality across Chai matchers, collections and mock call
         }
       })
     `,
-  })
-  const { stdout } = await run()
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout } = await run();
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('tracks thrown calls and restores inherited spies and temporary implementations', async (t) => {
   const { run } = await fixture(t, {
@@ -1049,10 +1049,10 @@ test('tracks thrown calls and restores inherited spies and temporary implementat
         expect(target.read()).toBe(2)
       })
     `,
-  })
-  const { stdout } = await run()
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout } = await run();
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('consumes conditional mock behaviors without consuming queued fallbacks', async (t) => {
   const { run } = await fixture(t, {
@@ -1074,11 +1074,11 @@ test('consumes conditional mock behaviors without consuming queued fallbacks', a
         expect(behavior).not.toHaveBeenExhausted()
       })
     `,
-  })
-  const { stderr, stdout } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stderr, stdout } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('writes snapshots only with update and validates persisted inline and external snapshots', async (t) => {
   const { run, cwd } = await fixture(t, {
@@ -1097,20 +1097,20 @@ test('writes snapshots only with update and validates persisted inline and exter
         expect({ count: 4 }).toMatchInlineSnapshot({ count: expect.any(Number) })
       })
     `,
-  })
-  await assert.rejects(run(), { code: 1, stderr: /Missing snapshot/ })
-  assert.match((await run('-u')).stdout, /1 passed, 0 failed/)
-  const updated = await readFile(join(cwd, 'snapshot.test.tsx'), 'utf8')
-  assert.ok(updated.includes(String.raw`expect('inline').toMatchInlineSnapshot("\"inline\"")`))
-  assert.ok(updated.includes(String.raw`expect('updated').toMatchInlineSnapshot("\"updated\"")`))
+  });
+  await assert.rejects(run(), { code: 1, stderr: /Missing snapshot/ });
+  assert.match((await run('-u')).stdout, /1 passed, 0 failed/);
+  const updated = await readFile(join(cwd, 'snapshot.test.tsx'), 'utf8');
+  assert.ok(updated.includes(String.raw`expect('inline').toMatchInlineSnapshot("\"inline\"")`));
+  assert.ok(updated.includes(String.raw`expect('updated').toMatchInlineSnapshot("\"updated\"")`));
   assert.ok(
     updated.includes(
       String.raw`expect(fail).toThrowErrorMatchingInlineSnapshot("\"test error\""); expect('next').toMatchInlineSnapshot("\"next\"")`,
     ),
-  )
-  assert.equal(await readFile(join(cwd, 'output.txt'), 'utf8'), 'file value')
-  assert.match((await run()).stdout, /1 passed, 0 failed/)
-})
+  );
+  assert.equal(await readFile(join(cwd, 'output.txt'), 'utf8'), 'file value');
+  assert.match((await run()).stdout, /1 passed, 0 failed/);
+});
 
 test('rejects overlapping inline snapshot updates without writing the file', async (t) => {
   const source = `
@@ -1120,11 +1120,11 @@ test('rejects overlapping inline snapshot updates without writing the file', asy
         expect('inner').toMatchInlineSnapshot()
       }\`)
     })
-  `
-  const { run, cwd } = await fixture(t, { 'overlap.test.ts': source })
-  await assert.rejects(run('-u'), { code: 1, stderr: /Overlapping inline snapshot edits/ })
-  assert.equal(await readFile(join(cwd, 'overlap.test.ts'), 'utf8'), source)
-})
+  `;
+  const { run, cwd } = await fixture(t, { 'overlap.test.ts': source });
+  await assert.rejects(run('-u'), { code: 1, stderr: /Overlapping inline snapshot edits/ });
+  assert.equal(await readFile(join(cwd, 'overlap.test.ts'), 'utf8'), source);
+});
 
 test('aliases Vitest imports in upstream tests and external setup dependencies only when enabled', async (t) => {
   const { run } = await fixture(t, {
@@ -1160,14 +1160,14 @@ test('aliases Vitest imports in upstream tests and external setup dependencies o
         expect(value).toBe('mock')
       })
     `,
-  })
-  await assert.rejects(run(), { code: 1 })
+  });
+  await assert.rejects(run(), { code: 1 });
   for (const flags of [['--vitest-alias'], ['--config', 'alias.config.ts']]) {
-    const { stdout, stderr } = await run(...flags)
-    assert.equal(stderr, '')
-    assert.match(stdout, /2 passed, 0 failed/)
+    const { stdout, stderr } = await run(...flags);
+    assert.equal(stderr, '');
+    assert.match(stdout, /2 passed, 0 failed/);
   }
-})
+});
 
 test('restores original global descriptors after repeated stubs in the DOM environment', async (t) => {
   const { run } = await fixture(t, {
@@ -1191,11 +1191,11 @@ test('restores original global descriptors after repeated stubs in the DOM envir
         expect(Object.hasOwn(window, key)).toBe(false)
       })
     `,
-  })
-  const { stdout, stderr } = await run('--environment', 'jsdom')
-  assert.equal(stderr, '')
-  assert.match(stdout, /1 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run('--environment', 'jsdom');
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed/);
+});
 
 test('keeps the native scheduler available unless explicitly faked', async (t) => {
   const { run } = await fixture(t, {
@@ -1247,11 +1247,11 @@ test('keeps the native scheduler available unless explicitly faked', async (t) =
         expect(nodeImmediate).toBe(original)
       })
     `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /3 passed, 0 failed/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /3 passed, 0 failed/);
+});
 
 test('honors conditional suites and tests alongside compatibility spy matchers', async (t) => {
   const { run } = await fixture(t, {
@@ -1271,24 +1271,24 @@ test('honors conditional suites and tests alongside compatibility spy matchers',
         expect(call).not.toHaveBeenCalledOnce()
       })
     `,
-  })
-  const { stdout, stderr } = await run()
-  assert.equal(stderr, '')
-  assert.match(stdout, /1 passed, 0 failed, 2 skipped/)
-})
+  });
+  const { stdout, stderr } = await run();
+  assert.equal(stderr, '');
+  assert.match(stdout, /1 passed, 0 failed, 2 skipped/);
+});
 
 test('sequence.shuffle replays the same order for the same seed and changes it for another', async (t) => {
-  const tests = Array.from({ length: 12 }, (_, i) => `  test('case ${i}', () => {})`).join('\n')
+  const tests = Array.from({ length: 12 }, (_, i) => `  test('case ${i}', () => {})`).join('\n');
   const { run } = await fixture(t, {
     'a.test.ts': `import { test } from 'custom-test-runner'\n${tests}\n`,
     'b.test.ts': `import { test } from 'custom-test-runner'\n${tests}\n`,
-  })
+  });
   const order = async (...args) => {
-    const { stdout } = await run('--sequence.shuffle', ...args)
-    return stdout.split('\n').filter((line) => line.startsWith('passed '))
-  }
-  const first = await order('--sequence.seed', '42')
-  assert.equal(first.length, 24)
-  assert.deepEqual(await order('--sequence.seed', '42'), first)
-  assert.notDeepEqual(await order('--sequence.seed', '7'), first)
-})
+    const { stdout } = await run('--sequence.shuffle', ...args);
+    return stdout.split('\n').filter((line) => line.startsWith('passed '));
+  };
+  const first = await order('--sequence.seed', '42');
+  assert.equal(first.length, 24);
+  assert.deepEqual(await order('--sequence.seed', '42'), first);
+  assert.notDeepEqual(await order('--sequence.seed', '7'), first);
+});

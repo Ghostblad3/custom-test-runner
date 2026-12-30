@@ -1,14 +1,14 @@
-import { assertionApi, assertionErrors } from '../assertion/runtime.js'
-import { vi } from '../vi.js'
-import { snapshotCheckpoint } from '../snapshots.js'
-import { assertions } from './context.js'
-import { fullName } from './names.js'
-import type { AssertionContext, Hook, Suite, Task, TestContext, TestResult } from './types.js'
-import type { RunOptions } from './run-options.js'
-import { errorText, within } from './utils.js'
-import { onTestFinished } from './suite-api.js'
+import { assertionApi, assertionErrors } from '../assertion/runtime.js';
+import { vi } from '../vi.js';
+import { snapshotCheckpoint } from '../snapshots.js';
+import { assertions } from './context.js';
+import { fullName } from './names.js';
+import type { AssertionContext, Hook, Suite, Task, TestContext, TestResult } from './types.js';
+import type { RunOptions } from './run-options.js';
+import { errorText, within } from './utils.js';
+import { onTestFinished } from './suite-api.js';
 
-const realSetImmediate = globalThis.setImmediate
+const realSetImmediate = globalThis.setImmediate;
 
 /**
  * Executes hooks in registration order, stopping after the first setup failure.
@@ -19,17 +19,17 @@ const realSetImmediate = globalThis.setImmediate
  * @returns Resolves after all applicable hooks finish; hook errors are appended to `errors`.
  */
 export async function runHooks(suite: Suite, type: Hook, errors: unknown[], hookTimeout: number): Promise<void> {
-  const hooks = suite.hooks[type]
+  const hooks = suite.hooks[type];
 
   for (let i = 0, n = hooks.length; i < n; i++) {
-    const { callback, timeout } = hooks[i]
+    const { callback, timeout } = hooks[i];
 
     try {
-      await within(callback, timeout ?? hookTimeout, type)
+      await within(callback, timeout ?? hookTimeout, type);
     } catch (error) {
-      errors.push(error)
+      errors.push(error);
 
-      if (type.startsWith('before')) break
+      if (type.startsWith('before')) break;
     }
   }
 }
@@ -48,22 +48,22 @@ export async function runTestWithRetries(
   inheritedErrors: unknown[],
   options: RunOptions,
 ): Promise<TestResult> {
-  const name = fullName(task)
-  let errors = [...inheritedErrors]
+  const name = fullName(task);
+  let errors = [...inheritedErrors];
 
   for (let attempt = 0; !inheritedErrors.length && attempt <= task.retries; attempt++) {
-    errors = []
+    errors = [];
 
     // Retry attempts roll back snapshots written by an attempt that did not pass.
-    const rollbackSnapshots = attempt < task.retries ? snapshotCheckpoint() : undefined
+    const rollbackSnapshots = attempt < task.retries ? snapshotCheckpoint() : undefined;
     const scope: AssertionContext = {
       softErrors: [],
       pending: [],
       name,
       finished: [],
       acceptingCleanup: true,
-    }
-    const context: TestContext = { onTestFinished }
+    };
+    const context: TestContext = { onTestFinished };
 
     assertionApi.setState({
       assertionCalls: 0,
@@ -72,62 +72,62 @@ export async function runTestWithRetries(
       isExpectingAssertions: false,
       suppressedErrors: [],
       currentTestName: name,
-    })
+    });
 
     await assertions.run(scope, async () => {
-      if (options.clearMocks) vi.clearAllMocks()
-      if (options.restoreMocks) vi.restoreAllMocks()
+      if (options.clearMocks) vi.clearAllMocks();
+      if (options.restoreMocks) vi.restoreAllMocks();
 
-      const enteredSuites: Suite[] = []
+      const enteredSuites: Suite[] = [];
 
       for (let index = 0, length = chain.length; index < length; index++) {
-        const owner = chain[index]
+        const owner = chain[index];
 
-        enteredSuites.push(owner)
+        enteredSuites.push(owner);
 
-        if (owner.hooks.beforeEach.length) await runHooks(owner, 'beforeEach', errors, options.hookTimeout)
+        if (owner.hooks.beforeEach.length) await runHooks(owner, 'beforeEach', errors, options.hookTimeout);
 
-        if (errors.length) break
+        if (errors.length) break;
       }
 
       if (!errors.length && task.body) {
         try {
-          await within(() => task.body?.(context), task.timeout ?? options.testTimeout, name)
+          await within(() => task.body?.(context), task.timeout ?? options.testTimeout, name);
         } catch (error) {
-          errors.push(error)
+          errors.push(error);
         }
       }
 
       for (let i = enteredSuites.length - 1; i >= 0; i--) {
-        const owner = enteredSuites[i]
+        const owner = enteredSuites[i];
 
-        if (owner.hooks.afterEach.length) await runHooks(owner, 'afterEach', errors, options.hookTimeout)
+        if (owner.hooks.afterEach.length) await runHooks(owner, 'afterEach', errors, options.hookTimeout);
       }
 
-      scope.acceptingCleanup = false
+      scope.acceptingCleanup = false;
 
       for (let i = scope.finished.length - 1; i >= 0; i--) {
-        const callback = scope.finished[i]
+        const callback = scope.finished[i];
 
         await within(() => callback(context), options.hookTimeout, 'onTestFinished').catch((error) =>
           errors.push(error),
-        )
+        );
       }
 
       if (scope.pending.length) {
-        await within(() => Promise.all(scope.pending), options.testTimeout, name).catch((error) => errors.push(error))
+        await within(() => Promise.all(scope.pending), options.testTimeout, name).catch((error) => errors.push(error));
       }
 
-      errors.push(...scope.softErrors, ...assertionErrors())
+      errors.push(...scope.softErrors, ...assertionErrors());
       // Let async work this test started (for example a save chain that outlives its assertions) settle
       // before the next test begins, as Vitest's inter-test scheduling allows.
-      await new Promise<void>((resolve) => realSetImmediate(resolve))
-    })
+      await new Promise<void>((resolve) => realSetImmediate(resolve));
+    });
 
-    if (!errors.length) break
+    if (!errors.length) break;
 
-    rollbackSnapshots?.()
+    rollbackSnapshots?.();
   }
 
-  return errors.length ? { name, status: 'failed', errors: errors.map(errorText) } : { name, status: 'passed' }
+  return errors.length ? { name, status: 'failed', errors: errors.map(errorText) } : { name, status: 'passed' };
 }

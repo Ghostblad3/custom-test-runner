@@ -1,7 +1,7 @@
-import { inspect } from 'node:util'
-import { equals, subset } from './equality.js'
-import { isMockFunction } from '../vi/spy.js'
-import type { MatcherContext } from './runtime.js'
+import { inspect } from 'node:util';
+import { equals, subset } from './equality.js';
+import { isMockFunction } from '../vi/spy.js';
+import type { MatcherContext } from './runtime.js';
 
 /**
  * Builds the result object consumed by a core matcher.
@@ -16,7 +16,7 @@ function matcherResult(pass: boolean, received: unknown, name: string, expected?
     pass,
     message: () =>
       `Expected ${inspect(received)} ${pass ? 'not ' : ''}${name}${expected === undefined ? '' : ` ${inspect(expected)}`}`,
-  }
+  };
 }
 
 /**
@@ -26,7 +26,7 @@ function matcherResult(pass: boolean, received: unknown, name: string, expected?
  * @returns Whether the pattern matches the text.
  */
 function matches(text: string, pattern: RegExp | string): boolean {
-  return typeof pattern === 'string' ? text.includes(pattern) : new RegExp(pattern).test(text)
+  return typeof pattern === 'string' ? text.includes(pattern) : new RegExp(pattern).test(text);
 }
 
 /**
@@ -36,9 +36,9 @@ function matches(text: string, pattern: RegExp | string): boolean {
  * @throws TypeError If the value is not a mock function.
  */
 function mockState(value: unknown) {
-  if (!isMockFunction(value)) throw new TypeError('Expected a spy or mock function')
+  if (!isMockFunction(value)) throw new TypeError('Expected a spy or mock function');
 
-  return value.mock
+  return value.mock;
 }
 
 /**
@@ -48,9 +48,9 @@ function mockState(value: unknown) {
  * @throws RangeError If the call number is not a positive safe integer.
  */
 function zeroBasedCallIndex(n: number): number {
-  if (!Number.isSafeInteger(n) || n < 1) throw new RangeError('Call index must be a positive integer')
+  if (!Number.isSafeInteger(n) || n < 1) throw new RangeError('Call index must be a positive integer');
 
-  return n - 1
+  return n - 1;
 }
 
 /**
@@ -61,16 +61,16 @@ function zeroBasedCallIndex(n: number): number {
  * @returns A matcher result describing whether the call matched.
  */
 function calledWith(value: unknown, args: unknown[], index?: number) {
-  const { calls } = mockState(value)
+  const { calls } = mockState(value);
   /**
    * match.
    * @param call Call expression being rewritten or inspected.
    * @returns The value produced by this function.
    */
-  const match = (call?: unknown[]) => call?.length === args.length && equals(call, args)
-  const pass = index === undefined ? calls.some(match) : match(calls.at(index))
+  const match = (call?: unknown[]) => call?.length === args.length && equals(call, args);
+  const pass = index === undefined ? calls.some(match) : match(calls.at(index));
 
-  return matcherResult(pass, calls, 'to have been called with', args)
+  return matcherResult(pass, calls, 'to have been called with', args);
 }
 
 /**
@@ -81,20 +81,20 @@ function calledWith(value: unknown, args: unknown[], index?: number) {
  * @returns A matcher result describing whether a return value matched.
  */
 function returnedWith(value: unknown, expected: unknown, index?: number) {
-  const { results } = mockState(value)
+  const { results } = mockState(value);
   /**
    * match.
    * @param entry Suite or test entry being processed.
    * @returns The value produced by this function.
    */
-  const match = (entry?: (typeof results)[number]) => entry?.type === 'return' && equals(entry.value, expected)
+  const match = (entry?: (typeof results)[number]) => entry?.type === 'return' && equals(entry.value, expected);
 
   return matcherResult(
     index === undefined ? results.some(match) : match(results.at(index)),
     results,
     'to have returned',
     expected,
-  )
+  );
 }
 
 /**
@@ -105,7 +105,7 @@ function returnedWith(value: unknown, expected: unknown, index?: number) {
  * @returns Whether the numbers are equal or differ by less than half the precision unit.
  */
 export function closeTo(value: number, expected: number, precision = 2): boolean {
-  return value === expected || Math.abs(value - expected) < 0.5 * 10 ** -precision
+  return value === expected || Math.abs(value - expected) < 0.5 * 10 ** -precision;
 }
 
 export const coreMatchers = {
@@ -231,9 +231,9 @@ export const coreMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toMatch(a: string, pattern: string | RegExp) {
-    if (typeof a !== 'string') throw new TypeError('Expected a string')
+    if (typeof a !== 'string') throw new TypeError('Expected a string');
 
-    return matcherResult(matches(a, pattern), a, 'to match', pattern)
+    return matcherResult(matches(a, pattern), a, 'to match', pattern);
   },
   /**
    * Checks whether an iterable contains an item by identity.
@@ -242,9 +242,9 @@ export const coreMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toContain(a: Iterable<unknown>, b: unknown) {
-    const pass = typeof a === 'string' ? typeof b === 'string' && a.includes(b) : Array.from(a).indexOf(b) !== -1
+    const pass = typeof a === 'string' ? typeof b === 'string' && a.includes(b) : Array.from(a).indexOf(b) !== -1;
 
-    return matcherResult(pass, a, 'to contain', b)
+    return matcherResult(pass, a, 'to contain', b);
   },
   /**
    * Checks whether an iterable contains a deeply equal item.
@@ -258,7 +258,7 @@ export const coreMatchers = {
       a,
       'to contain an item equal to',
       b,
-    )
+    );
   },
   /**
    * Checks for a property path and optionally compares its value.
@@ -274,17 +274,17 @@ export const coreMatchers = {
             .replace(/\[(\d+)\]/g, '.$1')
             .replace(/^\./, '')
             .split('.')
-        : path
-    let value = a
+        : path;
+    let value = a;
 
     for (let i = 0, n = parts.length; i < n; i++) {
       if (value == null || !Reflect.has(Object(value), parts[i]))
-        return matcherResult(false, a, 'to have property', path)
+        return matcherResult(false, a, 'to have property', path);
 
-      value = Reflect.get(Object(value), parts[i])
+      value = Reflect.get(Object(value), parts[i]);
     }
 
-    return matcherResult(!expected.length || equals(value, expected[0]), a, 'to have property', path)
+    return matcherResult(!expected.length || equals(value, expected[0]), a, 'to have property', path);
   },
   /**
    * Checks whether a function throws or a promise rejects with the expected value.
@@ -294,30 +294,30 @@ export const coreMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toThrow(this: MatcherContext, actual: unknown, expected?: unknown) {
-    let error = actual
+    let error = actual;
 
     if (this.promise !== 'rejects') {
-      if (typeof actual !== 'function') throw new TypeError('Expected a function')
+      if (typeof actual !== 'function') throw new TypeError('Expected a function');
 
       try {
-        actual()
+        actual();
 
-        return matcherResult(false, actual, 'to throw', expected)
+        return matcherResult(false, actual, 'to throw', expected);
       } catch (caught) {
-        error = caught
+        error = caught;
       }
     }
 
-    const message = error instanceof Error ? error.message : String(error)
+    const message = error instanceof Error ? error.message : String(error);
     const pass =
       expected === undefined ||
       (typeof expected === 'string' || expected instanceof RegExp
         ? matches(message, expected)
         : typeof expected === 'function'
           ? error instanceof expected
-          : equals(error, expected))
+          : equals(error, expected));
 
-    return matcherResult(pass, error, 'to match thrown error', expected)
+    return matcherResult(pass, error, 'to match thrown error', expected);
   },
   /**
    * Checks whether a mock has at least one recorded call.
@@ -325,7 +325,7 @@ export const coreMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toHaveBeenCalled(value: unknown) {
-    return matcherResult(mockState(value).calls.length > 0, value, 'to have been called')
+    return matcherResult(mockState(value).calls.length > 0, value, 'to have been called');
   },
   /**
    * Checks the total number of calls recorded by a mock.
@@ -334,9 +334,9 @@ export const coreMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toHaveBeenCalledTimes(value: unknown, count: number) {
-    const calls = mockState(value).calls.length
+    const calls = mockState(value).calls.length;
 
-    return matcherResult(calls === count, calls, 'to equal call count', count)
+    return matcherResult(calls === count, calls, 'to equal call count', count);
   },
   /**
    * to have been called with.
@@ -371,7 +371,7 @@ export const coreMatchers = {
       mockState(value).results.some((item) => item.type === 'return'),
       value,
       'to have returned',
-    )
+    );
   },
   /**
    * Checks how many calls returned normally.
@@ -380,9 +380,9 @@ export const coreMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toHaveReturnedTimes(value: unknown, count: number) {
-    const returns = mockState(value).results.reduce((total, item) => total + (item.type === 'return' ? 1 : 0), 0)
+    const returns = mockState(value).results.reduce((total, item) => total + (item.type === 'return' ? 1 : 0), 0);
 
-    return matcherResult(returns === count, returns, 'to equal return count', count)
+    return matcherResult(returns === count, returns, 'to equal return count', count);
   },
   /**
    * to have returned with.
@@ -407,4 +407,4 @@ export const coreMatchers = {
    */
   toHaveNthReturnedWith: (value: unknown, n: number, expected: unknown) =>
     returnedWith(value, expected, zeroBasedCallIndex(n)),
-}
+};

@@ -12,19 +12,19 @@ Requires Node 22.18+, 24, or 26+. Build and pack the local project with `pnpm in
 
 ```ts
 // custom-test-runner.config.ts
-import { defineConfig } from 'custom-test-runner/config'
+import { defineConfig } from 'custom-test-runner/config';
 
 export default defineConfig({
   test: { environment: 'jsdom', setupFiles: './test/setup.ts' },
-})
+});
 ```
 
 ```ts
-import { expect, test } from 'custom-test-runner'
+import { expect, test } from 'custom-test-runner';
 
 test('doubles a number', () => {
-  expect(2 * 3).toBe(6)
-})
+  expect(2 * 3).toBe(6);
+});
 ```
 
 Run `pnpm exec custom-test-runner`. Pass a path substring to select files, `-t` for a test-name regular expression, or `-u` to update snapshots.

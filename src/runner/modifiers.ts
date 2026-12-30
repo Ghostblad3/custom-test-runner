@@ -1,5 +1,5 @@
-import type { Callback, Mode } from './types.js'
-import { each } from './each.js'
+import type { Callback, Mode } from './types.js';
+import { each } from './each.js';
 
 /**
  * Builds suite modes with the same conditional and table helpers as tests.
@@ -20,10 +20,10 @@ export function modifiers<R extends (name: string, body?: Callback, timeout?: nu
    * @returns The value produced by this function.
    */
   const create = (mode: Mode) => {
-    const registration = register(mode)
+    const registration = register(mode);
 
-    return Object.assign(registration, { each: each(registration) })
-  }
+    return Object.assign(registration, { each: each(registration) });
+  };
 
   /** Registers entries with the default run mode and attaches mode modifiers. */
   return Object.assign(create('run'), {
@@ -47,5 +47,5 @@ export function modifiers<R extends (name: string, body?: Callback, timeout?: nu
     only: create('only'),
     /** Registers an entry as a todo without executing its callback. */
     todo: create('todo'),
-  })
+  });
 }

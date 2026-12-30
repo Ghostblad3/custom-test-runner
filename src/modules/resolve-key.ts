@@ -9,13 +9,13 @@
  * @returns Cache key that groups requests with equivalent resolution results.
  */
 export function resolveKey(id: string, importer: string | undefined): string {
-  const from = importer ?? ''
+  const from = importer ?? '';
 
-  if (id.startsWith('/') || id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(id)) return `\0abs\0${id}`
+  if (id.startsWith('/') || id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(id)) return `\0abs\0${id}`;
 
-  const bare = !/^[./\\\0]|[:\0]/.test(id)
+  const bare = !/^[./\\\0]|[:\0]/.test(id);
 
   return bare && !from.includes('/node_modules/') && !from.includes('\\node_modules\\')
     ? `\0bare\0${id}`
-    : `${from}\0${id}`
+    : `${from}\0${id}`;
 }

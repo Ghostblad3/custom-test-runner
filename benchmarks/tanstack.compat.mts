@@ -1,4 +1,4 @@
-import upstream from '../../tanstack-query/packages/react-query/vite.config.ts'
+import upstream from '../../tanstack-query/packages/react-query/vite.config.ts';
 
 export default {
   plugins: upstream.plugins,
@@ -11,4 +11,4 @@ export default {
     restoreMocks: upstream.test.restoreMocks,
     vitestAlias: true,
   },
-}
+};
