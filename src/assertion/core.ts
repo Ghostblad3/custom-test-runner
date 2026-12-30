@@ -36,7 +36,9 @@ function matches(text: string, pattern: RegExp | string): boolean {
  * @throws TypeError If the value is not a mock function.
  */
 function mockState(value: unknown) {
-  if (!isMockFunction(value)) throw new TypeError('Expected a spy or mock function');
+  if (!isMockFunction(value)) {
+    throw new TypeError('Expected a spy or mock function');
+  }
 
   return value.mock;
 }
@@ -48,7 +50,9 @@ function mockState(value: unknown) {
  * @throws RangeError If the call number is not a positive safe integer.
  */
 function zeroBasedCallIndex(n: number): number {
-  if (!Number.isSafeInteger(n) || n < 1) throw new RangeError('Call index must be a positive integer');
+  if (!Number.isSafeInteger(n) || n < 1) {
+    throw new RangeError('Call index must be a positive integer');
+  }
 
   return n - 1;
 }
@@ -231,7 +235,9 @@ export const coreMatchers = {
    * @returns The value returned by this function ({ pass: boolean; message: () => string; }).
    */
   toMatch(a: string, pattern: string | RegExp) {
-    if (typeof a !== 'string') throw new TypeError('Expected a string');
+    if (typeof a !== 'string') {
+      throw new TypeError('Expected a string');
+    }
 
     return matcherResult(matches(a, pattern), a, 'to match', pattern);
   },
@@ -278,8 +284,9 @@ export const coreMatchers = {
     let value = a;
 
     for (let i = 0, n = parts.length; i < n; i++) {
-      if (value == null || !Reflect.has(Object(value), parts[i]))
+      if (value == null || !Reflect.has(Object(value), parts[i])) {
         return matcherResult(false, a, 'to have property', path);
+      }
 
       value = Reflect.get(Object(value), parts[i]);
     }
@@ -297,7 +304,9 @@ export const coreMatchers = {
     let error = actual;
 
     if (this.promise !== 'rejects') {
-      if (typeof actual !== 'function') throw new TypeError('Expected a function');
+      if (typeof actual !== 'function') {
+        throw new TypeError('Expected a function');
+      }
 
       try {
         actual();

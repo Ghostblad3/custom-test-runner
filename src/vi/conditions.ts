@@ -29,7 +29,9 @@ const handles = new WeakMap<object, Chain>();
  */
 export function resetConditions(mock?: object) {
   if (mock) {
-    for (const chain of conditions.get(mock) ?? []) chain.behaviors.length = 0;
+    for (const chain of conditions.get(mock) ?? []) {
+      chain.behaviors.length = 0;
+    }
 
     conditions.delete(mock);
   } else {
@@ -48,7 +50,9 @@ export function resetConditions(mock?: object) {
 export function resolveBehavior(mock: object, receiver: unknown, args: unknown[]) {
   const chains = conditions.get(mock);
 
-  if (!chains) return;
+  if (!chains) {
+    return;
+  }
 
   for (let index = chains.length - 1; index >= 0; index--) {
     const chain = chains[index];
@@ -63,10 +67,11 @@ export function resolveBehavior(mock: object, receiver: unknown, args: unknown[]
       }
     }
 
-    if (chain.onUnmatched === 'throw')
+    if (chain.onUnmatched === 'throw') {
       return () => {
         throw new Error('No matching vi.when behavior for this call');
       };
+    }
     if (typeof chain.onUnmatched === 'function') {
       const handler = chain.onUnmatched;
 
@@ -82,11 +87,15 @@ export function resolveBehavior(mock: object, receiver: unknown, args: unknown[]
  * @throws {TypeError} If `value` is not a chain handle.
  */
 export function mockExhausted(value: unknown) {
-  if (!value || typeof value !== 'object') throw new TypeError('Expected a vi.when chain');
+  if (!value || typeof value !== 'object') {
+    throw new TypeError('Expected a vi.when chain');
+  }
 
   const chain = handles.get(value);
 
-  if (!chain) throw new TypeError('Expected a vi.when chain');
+  if (!chain) {
+    throw new TypeError('Expected a vi.when chain');
+  }
 
   return (
     chain.generation === generation &&
@@ -123,8 +132,9 @@ export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { o
     function add(action: Action, limit?: Limit) {
       const times = limit?.times ?? Infinity;
 
-      if (times !== Infinity && (!Number.isSafeInteger(times) || times < 1))
+      if (times !== Infinity && (!Number.isSafeInteger(times) || times < 1)) {
         throw new RangeError('times must be a positive integer');
+      }
 
       chain.behaviors.push({ args, action, limit: times, calls: 0 });
 

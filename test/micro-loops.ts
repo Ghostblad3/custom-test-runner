@@ -13,22 +13,30 @@ type NumberMapLoop = (values: Map<string, number>) => number;
 const loops: Record<string, NumberArrayLoop> = {
   'for-index': (a) => {
     let s = 0;
-    for (let i = 0; i < a.length; i++) s += a[i];
+    for (let i = 0; i < a.length; i++) {
+      s += a[i];
+    }
     return s;
   },
   'for-index-cached': (a) => {
     let s = 0;
-    for (let i = 0, n = a.length; i < n; i++) s += a[i];
+    for (let i = 0, n = a.length; i < n; i++) {
+      s += a[i];
+    }
     return s;
   },
   'for-reverse': (a) => {
     let s = 0;
-    for (let i = a.length - 1; i >= 0; i--) s += a[i];
+    for (let i = a.length - 1; i >= 0; i--) {
+      s += a[i];
+    }
     return s;
   },
   'for-of': (a) => {
     let s = 0;
-    for (const v of a) s += v;
+    for (const v of a) {
+      s += v;
+    }
     return s;
   },
   forEach: (a) => {
@@ -42,17 +50,23 @@ const loops: Record<string, NumberArrayLoop> = {
   while: (a) => {
     let s = 0,
       i = 0;
-    while (i < a.length) s += a[i++];
+    while (i < a.length) {
+      s += a[i++];
+    }
     return s;
   },
   'for-in': (a) => {
     let s = 0;
-    for (const i in a) s += a[i];
+    for (const i in a) {
+      s += a[i];
+    }
     return s;
   },
   'entries-for-of': (a) => {
     let s = 0;
-    for (const [, v] of a.entries()) s += v;
+    for (const [, v] of a.entries()) {
+      s += v;
+    }
     return s;
   },
 };
@@ -60,23 +74,31 @@ const loops: Record<string, NumberArrayLoop> = {
 const objectLoops: Record<string, NumberObjectLoop> = {
   'Object.keys for-of': (o) => {
     let s = 0;
-    for (const k of Object.keys(o)) s += o[k];
+    for (const k of Object.keys(o)) {
+      s += o[k];
+    }
     return s;
   },
   'Object.keys for-index': (o) => {
     let s = 0;
     const k = Object.keys(o);
-    for (let i = 0; i < k.length; i++) s += o[k[i]];
+    for (let i = 0; i < k.length; i++) {
+      s += o[k[i]];
+    }
     return s;
   },
   'Object.entries for-of': (o) => {
     let s = 0;
-    for (const [, v] of Object.entries(o)) s += v;
+    for (const [, v] of Object.entries(o)) {
+      s += v;
+    }
     return s;
   },
   'for-in': (o) => {
     let s = 0;
-    for (const k in o) s += o[k];
+    for (const k in o) {
+      s += o[k];
+    }
     return s;
   },
 };
@@ -84,12 +106,16 @@ const objectLoops: Record<string, NumberObjectLoop> = {
 const mapLoops: Record<string, NumberMapLoop> = {
   'Map for-of entries': (m) => {
     let s = 0;
-    for (const [, v] of m) s += v;
+    for (const [, v] of m) {
+      s += v;
+    }
     return s;
   },
   'Map values()': (m) => {
     let s = 0;
-    for (const v of m.values()) s += v;
+    for (const v of m.values()) {
+      s += v;
+    }
     return s;
   },
   'Map forEach': (m) => {
@@ -102,12 +128,16 @@ const mapLoops: Record<string, NumberMapLoop> = {
 };
 
 function measure<T>(fn: (value: T) => number, input: T): number {
-  for (let i = 0; i < 2000; i++) sink += fn(input); // warm-up
+  for (let i = 0; i < 2000; i++) {
+    sink += fn(input);
+  } // warm-up
   let iterations = 0;
   const start = performance.now();
   let elapsed = 0;
   do {
-    for (let i = 0; i < 1000; i++) sink += fn(input);
+    for (let i = 0; i < 1000; i++) {
+      sink += fn(input);
+    }
     iterations += 1000;
     elapsed = performance.now() - start;
   } while (elapsed < budget);
@@ -118,7 +148,9 @@ function run<T>(title: string, cases: Record<string, (value: T) => number>, inpu
   const rows: Array<[string, number]> = Object.entries(cases)
     .filter(([name]) => !filter || `${title} ${name}`.includes(filter))
     .map(([name, fn]) => [name, measure(fn, input)]);
-  if (!rows.length) return;
+  if (!rows.length) {
+    return;
+  }
   const best = Math.min(...rows.map(([, ns]) => ns));
   console.log(`\n${title}`);
   for (const [name, ns] of rows) {
@@ -137,4 +169,6 @@ for (const size of [5, 100]) {
   run(`object (${size} keys)`, objectLoops, Object.fromEntries(Array.from({ length: size }, (_, i) => [`k${i}`, i])));
   run(`map (${size} entries)`, mapLoops, new Map(Array.from({ length: size }, (_, i) => [`k${i}`, i])));
 }
-if (sink === 0.5) console.log(sink);
+if (sink === 0.5) {
+  console.log(sink);
+}

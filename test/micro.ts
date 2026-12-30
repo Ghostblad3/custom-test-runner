@@ -155,7 +155,9 @@ const benchmarks = {
 };
 
 async function measure(fn: () => unknown, budget: number): Promise<{ runs: number; median: number; min: number }> {
-  for (let i = 0; i < 2; i++) await fn();
+  for (let i = 0; i < 2; i++) {
+    await fn();
+  }
   const samples: number[] = [];
   const deadline = performance.now() + budget;
   while (performance.now() < deadline || samples.length < 5) {

@@ -85,7 +85,9 @@ function createMatcherContext(isNot: boolean, promise: string): MatcherContext {
 export function invokeMatcher(name: string, value: unknown, args: unknown[], negate: boolean, promise = '') {
   const matcher = registry.get(name);
 
-  if (!matcher) throw new TypeError(`Unknown matcher: ${name}`);
+  if (!matcher) {
+    throw new TypeError(`Unknown matcher: ${name}`);
+  }
 
   const matcherResult = Reflect.apply(matcher, createMatcherContext(negate, promise), [value, ...args]);
 
@@ -95,11 +97,15 @@ export function invokeMatcher(name: string, value: unknown, args: unknown[], neg
    * @returns The value returned by this function (void).
    */
   function checkMatcherResult(outcome: MatchResult) {
-    if (typeof outcome?.pass !== 'boolean') throw new TypeError(`Invalid matcher result from ${name}`);
+    if (typeof outcome?.pass !== 'boolean') {
+      throw new TypeError(`Invalid matcher result from ${name}`);
+    }
 
     state.assertionCalls++;
 
-    if (outcome.pass === negate) throw new Error(outcome.message());
+    if (outcome.pass === negate) {
+      throw new Error(outcome.message());
+    }
 
     state.numPassingAsserts++;
   }
@@ -283,7 +289,9 @@ export const assertionApi = {
           asymmetricMatch(value: unknown) {
             const matcherResult = Reflect.apply(matcher, createMatcherContext(inverse, ''), [value, ...args]);
 
-            if (matcherResult instanceof Promise) throw new TypeError('Asymmetric matchers must be synchronous');
+            if (matcherResult instanceof Promise) {
+              throw new TypeError('Asymmetric matchers must be synchronous');
+            }
 
             return matcherResult.pass !== inverse;
           },
@@ -302,7 +310,9 @@ export function assertionErrors() {
     errors.push(new Error(`Expected ${expectedAssertionsNumber} assertions, received ${assertionCalls}`));
   }
 
-  if (isExpectingAssertions && !assertionCalls) errors.push(new Error('Expected at least one assertion'));
+  if (isExpectingAssertions && !assertionCalls) {
+    errors.push(new Error('Expected at least one assertion'));
+  }
 
   return errors;
 }

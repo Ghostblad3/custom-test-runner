@@ -62,11 +62,15 @@ export function createCommonJsMocks(
     const key = `${directory}\0${id}`;
     const cached = resolvedPaths.get(key);
 
-    if (cached !== undefined) return cached;
+    if (cached !== undefined) {
+      return cached;
+    }
 
     const failure = unresolvedPaths.get(key);
 
-    if (failure !== undefined) throw failure;
+    if (failure !== undefined) {
+      throw failure;
+    }
 
     resolving = true;
 
@@ -83,8 +87,9 @@ export function createCommonJsMocks(
         types.isNativeError(error) &&
         'code' in error &&
         (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')
-      )
+      ) {
         unresolvedPaths.set(key, error);
+      }
       throw error;
     } finally {
       resolving = false;
@@ -103,7 +108,9 @@ export function createCommonJsMocks(
     const url = toModuleUrl(path);
     const rule = rules.get(url);
 
-    if (!rule) return require(path);
+    if (!rule) {
+      return require(path);
+    }
 
     const cached = runtime.cache[rule.path];
 
@@ -116,7 +123,9 @@ export function createCommonJsMocks(
       bypass.delete(url);
       delete runtime.cache[path];
 
-      if (cached) runtime.cache[rule.path] = cached;
+      if (cached) {
+        runtime.cache[rule.path] = cached;
+      }
     }
   }
 
@@ -128,7 +137,9 @@ export function createCommonJsMocks(
   function evaluateMock(url: string) {
     const rule = virtual.get(url);
 
-    if (!rule) throw new Error(`Unknown CommonJS mock: ${url}`);
+    if (!rule) {
+      throw new Error(`Unknown CommonJS mock: ${url}`);
+    }
 
     const { entry, original, registration } = rule;
     const loadOriginal = () => loadActualModule(original, registration);
@@ -158,7 +169,9 @@ export function createCommonJsMocks(
    * @returns Nothing.
    */
   function installRequireHook() {
-    if (hook) return;
+    if (hook) {
+      return;
+    }
 
     Object.defineProperty(globalThis, factorySymbol, { configurable: true, value: evaluateMock });
     Object.defineProperty(globalThis, virtualModules, {
@@ -181,11 +194,15 @@ export function createCommonJsMocks(
       resolve(specifier, context, nextResolve) {
         const resolved = nextResolve(specifier, context);
 
-        if (resolving || !context.conditions.includes('require') || bypass.has(resolved.url)) return resolved;
+        if (resolving || !context.conditions.includes('require') || bypass.has(resolved.url)) {
+          return resolved;
+        }
 
         const rule = rules.get(resolved.url);
 
-        if (!rule) return resolved;
+        if (!rule) {
+          return resolved;
+        }
 
         return { url: pathToFileURL(rule.path).href, format: 'commonjs', shortCircuit: true };
       },
@@ -197,7 +214,9 @@ export function createCommonJsMocks(
        * @returns The value returned by this function (import("module").LoadFnOutput).
        */
       load(url, context, nextLoad) {
-        if (!virtual.has(url)) return nextLoad(url, context);
+        if (!virtual.has(url)) {
+          return nextLoad(url, context);
+        }
 
         return {
           format: 'commonjs',
@@ -228,8 +247,9 @@ export function createCommonJsMocks(
           types.isNativeError(error) &&
           'code' in error &&
           (error.code === 'MODULE_NOT_FOUND' || error.code === 'ERR_PACKAGE_PATH_NOT_EXPORTED')
-        )
+        ) {
           return;
+        }
 
         throw error;
       }
@@ -242,8 +262,12 @@ export function createCommonJsMocks(
         virtual.delete(pathToFileURL(previous.path).href);
         rules.delete(url);
       }
-      if (!entry) return;
-      if (url.startsWith('file://')) delete runtime.cache[fileURLToPath(url)];
+      if (!entry) {
+        return;
+      }
+      if (url.startsWith('file://')) {
+        delete runtime.cache[fileURLToPath(url)];
+      }
 
       namespace ??= randomUUID();
       const path = resolve(root, `.custom-test-runner-mock-${namespace}-${++next}.cjs`);
@@ -271,7 +295,9 @@ export function createCommonJsMocks(
      * @returns Nothing.
      */
     close() {
-      for (const rule of rules.values()) delete runtime.cache[rule.path];
+      for (const rule of rules.values()) {
+        delete runtime.cache[rule.path];
+      }
 
       hook?.deregister();
 

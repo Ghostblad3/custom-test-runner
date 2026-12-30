@@ -64,17 +64,26 @@ function parseArgs(argv: string[]): Options {
   const opts: Options = { modes: [], resourcesCapture: false, noHistory: false, help: false, filters: [] };
 
   for (const arg of argv) {
-    if (arg === '--') continue;
-    else if (arg === '--workers') selected.add('workers');
-    else if (arg === '--vm') selected.add('vm');
-    else if (arg === '--both') {
+    if (arg === '--') {
+      continue;
+    } else if (arg === '--workers') {
+      selected.add('workers');
+    } else if (arg === '--vm') {
+      selected.add('vm');
+    } else if (arg === '--both') {
       selected.add('workers');
       selected.add('vm');
-    } else if (arg === '--resourcesCapture') opts.resourcesCapture = true;
-    else if (arg === '--noHistory') opts.noHistory = true;
-    else if (arg === '--help' || arg === '-h') opts.help = true;
-    else if (arg.startsWith('-')) throw new Error(`Unknown option: ${arg}`);
-    else opts.filters.push(arg);
+    } else if (arg === '--resourcesCapture') {
+      opts.resourcesCapture = true;
+    } else if (arg === '--noHistory') {
+      opts.noHistory = true;
+    } else if (arg === '--help' || arg === '-h') {
+      opts.help = true;
+    } else if (arg.startsWith('-')) {
+      throw new Error(`Unknown option: ${arg}`);
+    } else {
+      opts.filters.push(arg);
+    }
   }
 
   // Keep the order workers → vm regardless of flag order.
@@ -149,7 +158,9 @@ function runMode(name: Mode, configFile: string, runDir: string, opts: Options):
 }
 
 function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)}s`;
+  }
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${(seconds - minutes * 60).toFixed(1)}s`;
 }
@@ -173,7 +184,9 @@ function describeRun(result: RunResult): string {
 
 function printTable(results: SummaryResult[], resourcesCapture: boolean): void {
   const header = ['mode', 'passed', 'failed', 'skipped', 'todo', 'wall', 'exit'];
-  if (resourcesCapture) header.push('peak RSS', 'cpu user', 'cpu sys');
+  if (resourcesCapture) {
+    header.push('peak RSS', 'cpu user', 'cpu sys');
+  }
   const rows = results.map((r) => {
     const row = [
       r.name,
@@ -201,7 +214,9 @@ function printTable(results: SummaryResult[], resourcesCapture: boolean): void {
       .trimEnd();
   console.log('\n' + fmt(header));
   console.log(widths.map((w) => '-'.repeat(w)).join('  '));
-  for (const row of rows) console.log(fmt(row));
+  for (const row of rows) {
+    console.log(fmt(row));
+  }
 }
 
 async function main() {
@@ -216,11 +231,15 @@ async function main() {
     process.exitCode = 2;
     return;
   }
-  if (!existsSync(runnerCli)) throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
-  if (!existsSync(baseConfigFile))
+  if (!existsSync(runnerCli)) {
+    throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
+  }
+  if (!existsSync(baseConfigFile)) {
     throw new Error(`vitestexperiment config not found at ${baseConfigFile}. Set VITESTEXPERIMENT_DIR to its path.`);
-  if (opts.resourcesCapture && !existsSync(GNU_TIME))
+  }
+  if (opts.resourcesCapture && !existsSync(GNU_TIME)) {
     console.warn(`warning: ${GNU_TIME} not found, --resourcesCapture will only report wall time and pass counts`);
+  }
 
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   const runDir = join(tmpdir(), 'custom-test-runner-vitestexperiment', stamp);
@@ -240,7 +259,9 @@ async function main() {
       console.log(describeRun(result));
     }
 
-    if (results.length > 1) printTable(results, opts.resourcesCapture);
+    if (results.length > 1) {
+      printTable(results, opts.resourcesCapture);
+    }
     process.exitCode = results.every((r) => r.exitCode === 0 && r.counts) ? 0 : 1;
   } finally {
     rmSync(configDir, { recursive: true, force: true });

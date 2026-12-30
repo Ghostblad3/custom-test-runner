@@ -18,12 +18,18 @@ function isNamed(node: ESTree.Node, name: string): boolean {
  * @returns The ESTree.CallExpression | undefined produced by getHoistableCall.
  */
 function getHoistableCall(node?: ESTree.Expression | null): ESTree.CallExpression | undefined {
-  if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') return;
+  if (node?.type !== 'CallExpression' || node.callee.type !== 'MemberExpression') {
+    return;
+  }
 
   const { object, property } = node.callee;
 
-  if (!['mock', 'unmock', 'hoisted'].some((name) => isNamed(property, name))) return;
-  if (isNamed(object, 'vi') || isNamed(object, 'vitest')) return node;
+  if (!['mock', 'unmock', 'hoisted'].some((name) => isNamed(property, name))) {
+    return;
+  }
+  if (isNamed(object, 'vi') || isNamed(object, 'vitest')) {
+    return node;
+  }
   if (
     object.type === 'MemberExpression' &&
     (isNamed(object.property, 'vi') || isNamed(object.property, 'vitest')) &&
@@ -58,7 +64,9 @@ function getDynamicImportCall(node?: ESTree.Expression | null): ESTree.CallExpre
 function rewriteMockImportArgument(call: ESTree.CallExpression, source: MagicString): void {
   const first = call.arguments[0];
 
-  if (first?.type !== 'CallExpression' || !isNamed(first.callee, ssrDynamicImportKey)) return;
+  if (first?.type !== 'CallExpression' || !isNamed(first.callee, ssrDynamicImportKey)) {
+    return;
+  }
 
   const literal = first.arguments[0];
 
@@ -115,10 +123,14 @@ function collectHoists(ast: ESTree.Program) {
     for (let j = 0, m = candidates.length; j < m; j++) {
       const call = getHoistableCall(candidates[j]);
 
-      if (call) calls.push(call);
+      if (call) {
+        calls.push(call);
+      }
     }
 
-    if (calls.length) matches.set(statement, calls);
+    if (calls.length) {
+      matches.set(statement, calls);
+    }
 
     for (let j = 0, m = calls.length; j < m; j++) {
       const call = calls[j];
@@ -160,13 +172,17 @@ function extractHoists(
     const declarations = statement.type === 'VariableDeclaration' ? statement.declarations : [];
     const calls = matches.get(statement) ?? [];
 
-    for (let j = 0, m = calls.length; j < m; j++) rewriteMockImportArgument(calls[j], source);
+    for (let j = 0, m = calls.length; j < m; j++) {
+      rewriteMockImportArgument(calls[j], source);
+    }
 
     const apiImport = declarations.some(
       ({ id, init }) => id.type === 'Identifier' && bindingNames.has(id.name) && getDynamicImportCall(init),
     );
 
-    if (!apiImport && !calls.length) continue;
+    if (!apiImport && !calls.length) {
+      continue;
+    }
 
     const target = apiImport ? apiImports : hoists;
 
@@ -209,12 +225,16 @@ function preserveSourceMap(code: string, prefix: string): string {
  */
 function rewriteHoists(code: string, id: string): string {
   // Scan common modules once; detailed mock detection only runs on candidate files.
-  if (!/\.(?:doMock|doUnmock|mock|unmock|hoisted)\s*\(/.test(code)) return code;
+  if (!/\.(?:doMock|doUnmock|mock|unmock|hoisted)\s*\(/.test(code)) {
+    return code;
+  }
 
   const hasHoists = /\.(?:mock|unmock|hoisted)\s*\(/.test(code);
   const hasTypedMocks = /\.(?:doMock|doUnmock)\s*\(\s*__vite_ssr_dynamic_import__/.test(code);
 
-  if (!hasHoists && !hasTypedMocks) return code;
+  if (!hasHoists && !hasTypedMocks) {
+    return code;
+  }
 
   const parsed = parseSync(id, code, { lang: 'js', sourceType: 'module', preserveParens: false });
   const errors = parsed.errors;
@@ -228,12 +248,16 @@ function rewriteHoists(code: string, id: string): string {
   const ast = parsed.program;
   const source = new MagicString(code);
 
-  if (hasTypedMocks) rewriteDynamicMocks(ast, source);
+  if (hasTypedMocks) {
+    rewriteDynamicMocks(ast, source);
+  }
 
   const { matches, bindingNames } = collectHoists(ast);
   const { apiImports, hoists } = extractHoists(ast, code, source, matches, bindingNames);
 
-  if (!hoists.length) return source.toString();
+  if (!hoists.length) {
+    return source.toString();
+  }
 
   const prefix = `${[...apiImports, ...hoists].join('\n')}\n`;
 
@@ -247,7 +271,9 @@ export function createHoistTransform() {
   return (source: string, id: string): string => {
     const cachedTransform = cache.get(id);
 
-    if (cachedTransform?.source === source) return cachedTransform.rewritten;
+    if (cachedTransform?.source === source) {
+      return cachedTransform.rewritten;
+    }
 
     const rewritten = rewriteHoists(source, id);
 

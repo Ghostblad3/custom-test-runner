@@ -114,7 +114,9 @@ interface Workload extends Suite {
 
 function positiveInt(value: string, option: string) {
   const number = Number(value);
-  if (!Number.isSafeInteger(number) || number < 1) throw new Error(`--${option} must be a positive integer`);
+  if (!Number.isSafeInteger(number) || number < 1) {
+    throw new Error(`--${option} must be a positive integer`);
+  }
   return number;
 }
 
@@ -149,7 +151,11 @@ async function treeRssKiB(rootPid: number): Promise<number> {
   let previousSize = 0;
   while (previousSize !== descendants.size) {
     previousSize = descendants.size;
-    for (const [pid, parent] of processes) if (descendants.has(parent)) descendants.add(pid);
+    for (const [pid, parent] of processes) {
+      if (descendants.has(parent)) {
+        descendants.add(pid);
+      }
+    }
   }
   return processes.reduce((sum, [pid, , rss]) => sum + (descendants.has(pid) ? rss : 0), 0);
 }
@@ -216,9 +222,13 @@ async function sample(
       child.once('close', (status, signal) => {
         stopped = true;
         void monitor.then(() => {
-          if (monitorError) reject(monitorError);
-          else if (status === null) reject(new Error(`${suite.id}/${runner} terminated by ${signal}`));
-          else resolveRun(status);
+          if (monitorError) {
+            reject(monitorError);
+          } else if (status === null) {
+            reject(new Error(`${suite.id}/${runner} terminated by ${signal}`));
+          } else {
+            resolveRun(status);
+          }
         }, reject);
       });
     });
@@ -228,7 +238,9 @@ async function sample(
   const output = await readFile(log, 'utf8');
   const result = vitest
     ? await readFile(report, 'utf8').then(stockResult, (error: NodeJS.ErrnoException) => {
-        if (code !== 0 && error.code === 'ENOENT') return { counts: undefined, detail: undefined };
+        if (code !== 0 && error.code === 'ENOENT') {
+          return { counts: undefined, detail: undefined };
+        }
         throw error;
       })
     : customResult(output);
@@ -280,8 +292,12 @@ type Outcome = 'faster' | 'slower' | 'tied' | 'mismatch';
 function compare(suite: Workload): { outcome: Outcome; ratio: string } | undefined {
   const runs = runsOf(suite, 'workers');
   const reference = runsOf(suite, 'vitest');
-  if (!runs.length) return undefined;
-  if (!comparable(runs, reference)) return { outcome: 'mismatch', ratio: 'not comparable' };
+  if (!runs.length) {
+    return undefined;
+  }
+  if (!comparable(runs, reference)) {
+    return { outcome: 'mismatch', ratio: 'not comparable' };
+  }
   const stockWall = median(reference.map((run) => run.wall));
   const customWall = median(runs.map((run) => run.wall));
   const outcome = customWall < stockWall ? 'faster' : customWall > stockWall ? 'slower' : 'tied';
@@ -320,7 +336,9 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
   const memory = (runs: Sample[]) => (runs.length ? median(runs.map((run) => run.rssMiB)).toFixed(1) : 'not run');
   for (const suite of workloads) {
     const comparison = compare(suite);
-    if (comparison) findings[comparison.outcome].push(suite.id);
+    if (comparison) {
+      findings[comparison.outcome].push(suite.id);
+    }
     const cells = modes.map((mode) => counts(runsOf(suite, mode)));
     const walls = modes.map((mode) => wall(runsOf(suite, mode)));
     const memories = modes.map((mode) => memory(runsOf(suite, mode)));
@@ -337,14 +355,23 @@ function markdown(workloads: Workload[], samples: number, workers: number) {
     '',
   );
   const { faster, slower, tied, mismatch } = findings;
-  if (faster.length) lines.push(`- workers: lower wall time than Vitest for ${faster.join(', ')}.`);
-  if (slower.length) lines.push(`- workers: higher wall time than Vitest for ${slower.join(', ')}.`);
-  if (tied.length) lines.push(`- workers: same measured wall time as Vitest for ${tied.join(', ')}.`);
-  if (mismatch.length)
+  if (faster.length) {
+    lines.push(`- workers: lower wall time than Vitest for ${faster.join(', ')}.`);
+  }
+  if (slower.length) {
+    lines.push(`- workers: higher wall time than Vitest for ${slower.join(', ')}.`);
+  }
+  if (tied.length) {
+    lines.push(`- workers: same measured wall time as Vitest for ${tied.join(', ')}.`);
+  }
+  if (mismatch.length) {
     lines.push(
       `- workers: not comparable because counts or exit statuses differ from Vitest, or no tests passed: ${mismatch.join(', ')}.`,
     );
-  if (samples === 1) lines.push('- These are single-run observations, not stable performance estimates.');
+  }
+  if (samples === 1) {
+    lines.push('- These are single-run observations, not stable performance estimates.');
+  }
   lines.push('', '## Individual samples', '');
   for (const suite of workloads) {
     lines.push(
@@ -378,12 +405,16 @@ Repeat --suite to select multiple workloads in their standard serial order.
 Workloads: ${suites.map((suite) => suite.id).join(', ')}`);
     return;
   }
-  if (process.platform !== 'linux') throw new Error('The upstream benchmark requires Linux and GNU time');
+  if (process.platform !== 'linux') {
+    throw new Error('The upstream benchmark requires Linux and GNU time');
+  }
   const samples = positiveInt(values.samples, 'samples');
   const workers = positiveInt(values.workers, 'workers');
   const selected = new Set(values.suite ?? suites.map((suite) => suite.id));
   for (const id of selected) {
-    if (!suites.some((suite) => suite.id === id)) throw new Error(`Unknown workload: ${id}`);
+    if (!suites.some((suite) => suite.id === id)) {
+      throw new Error(`Unknown workload: ${id}`);
+    }
   }
   const output = isAbsolute(values.output) ? values.output : resolve(root, values.output);
   await Promise.all([access(cli), access(time)]);
@@ -422,7 +453,9 @@ Workloads: ${suites.map((suite) => suite.id).join(', ')}`);
       for (const runner of runners) {
         console.log(`${suite.id}: ${runner} warm-up (untimed)`);
         const warm = await sample(suite, runner, -1, workers, temp, cacheFor(suite, runner));
-        if (warm.code !== 0) throw new Error(`${suite.id}/${runner} warm-up exited ${warm.code}: ${warm.detail ?? ''}`);
+        if (warm.code !== 0) {
+          throw new Error(`${suite.id}/${runner} warm-up exited ${warm.code}: ${warm.detail ?? ''}`);
+        }
       }
       for (let index = 0; index < samples; index++) {
         const order = runners.map((_, offset) => runners[(index + offset) % runners.length]);

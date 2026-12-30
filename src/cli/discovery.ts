@@ -60,7 +60,9 @@ export async function discoverTestFiles(
  * @returns The string[] produced by resolveSetupFiles.
  */
 export function resolveSetupFiles(root: string, setupFiles: string | string[] | undefined): string[] {
-  if (setupFiles === undefined) return [];
+  if (setupFiles === undefined) {
+    return [];
+  }
 
   const paths = typeof setupFiles === 'string' ? [setupFiles] : setupFiles;
   const resolved: string[] = [];

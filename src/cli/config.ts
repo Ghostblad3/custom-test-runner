@@ -15,7 +15,9 @@ async function exists(path: string): Promise<boolean> {
   try {
     return (await stat(path)).isFile();
   } catch (error) {
-    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return false;
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') {
+      return false;
+    }
 
     throw error;
   }
@@ -31,7 +33,9 @@ export async function loadConfig(root: string, explicit?: string): Promise<UserC
   if (explicit) {
     const config = await loadConfigFromFile({ command: 'serve', mode: 'test' }, resolve(root, explicit), root);
 
-    if (!config) throw new Error(`Could not load config: ${explicit}`);
+    if (!config) {
+      throw new Error(`Could not load config: ${explicit}`);
+    }
 
     return config.config;
   }
@@ -43,7 +47,9 @@ export async function loadConfig(root: string, explicit?: string): Promise<UserC
       const extension = extensions[j];
       const path = resolve(root, `${name}.${extension}`);
 
-      if (await exists(path)) return loadConfig(root, path);
+      if (await exists(path)) {
+        return loadConfig(root, path);
+      }
     }
   }
 
@@ -67,11 +73,15 @@ export function isEnvironment(value: unknown): value is Environment {
  * @returns The number produced by positiveInt.
  */
 export function positiveInt(value: unknown, name: string, fallback: number): number {
-  if (value === undefined) return fallback;
+  if (value === undefined) {
+    return fallback;
+  }
 
   const parsed = Number(value);
 
-  if (!Number.isSafeInteger(parsed) || parsed < 1) throw new Error(`${name} must be a positive integer`);
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new Error(`${name} must be a positive integer`);
+  }
 
   return parsed;
 }

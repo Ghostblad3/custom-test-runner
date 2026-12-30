@@ -19,7 +19,9 @@ const { values } = parseArgs({
 
 function positiveInt(value) {
   const number = Number(value);
-  if (!Number.isSafeInteger(number) || number < 1) throw new Error(`Expected a positive integer: ${value}`);
+  if (!Number.isSafeInteger(number) || number < 1) {
+    throw new Error(`Expected a positive integer: ${value}`);
+  }
   return number;
 }
 
@@ -27,7 +29,9 @@ const workers = [...new Set(values.workers.split(',').map(positiveInt))];
 const files = [...new Set(values.files.split(',').map(positiveInt))];
 const samples = positiveInt(values.samples);
 const environment = values.environment;
-if (!['node', 'jsdom', 'happy-dom'].includes(environment)) throw new Error(`Unsupported environment: ${environment}`);
+if (!['node', 'jsdom', 'happy-dom'].includes(environment)) {
+  throw new Error(`Unsupported environment: ${environment}`);
+}
 const cli = resolve(values.cli);
 const workspace = await mkdtemp(join(tmpdir(), 'runner-scaling-'));
 const runs = [];
@@ -72,7 +76,9 @@ async function measure(scenario, sample, cacheDir) {
     throw new Error(`Unexpected results:\n${stdout}\n${stderr}`);
   }
   const timing = (await readFile(`${prefix}.time`, 'utf8')).trim().split(/\s+/).map(Number);
-  if (timing.length !== 4 || !timing.every(Number.isFinite)) throw new Error('Invalid GNU time measurements');
+  if (timing.length !== 4 || !timing.every(Number.isFinite)) {
+    throw new Error('Invalid GNU time measurements');
+  }
   const [wall, user, system, rssKiB] = timing;
   return { ...scenario, sample, wall, cpu: user + system, rssMiB: rssKiB / 1024 };
 }
@@ -127,7 +133,9 @@ test('range ${index}', () => {
   );
   // Each scenario shares one compile cache, filled by an untimed run before its samples (this also warms the DOM bundle).
   const cacheFor = (scenario) => join(workspace, `cache-${scenario.files}-${scenario.workers}-${scenario.isolate}`);
-  for (const scenario of scenarios) await measure(scenario, -1, cacheFor(scenario));
+  for (const scenario of scenarios) {
+    await measure(scenario, -1, cacheFor(scenario));
+  }
   for (let sample = 0; sample < samples; sample++) {
     for (const scenario of sample % 2 ? scenarios.toReversed() : scenarios) {
       const run = await measure(scenario, sample, cacheFor(scenario));
@@ -157,7 +165,9 @@ test('range ${index}', () => {
     summary,
     runs,
   };
-  if (values.output) await writeFile(resolve(values.output), `${JSON.stringify(report, null, 2)}\n`);
+  if (values.output) {
+    await writeFile(resolve(values.output), `${JSON.stringify(report, null, 2)}\n`);
+  }
   console.table(summary);
 } finally {
   await rm(workspace, { recursive: true, force: true });

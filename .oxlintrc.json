@@ -29,7 +29,8 @@
     "eslint/no-useless-call": "error",
     "unicorn/prefer-array-find": "error",
     "unicorn/prefer-array-flat-map": "error",
-    "unicorn/prefer-set-has": "error"
+    "unicorn/prefer-set-has": "error",
+    "curly": "error"
   },
   "plugins": ["oxc", "typescript", "unicorn", "import"],
   "categories": {

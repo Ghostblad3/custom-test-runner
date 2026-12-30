@@ -32,9 +32,13 @@ type SummaryResult = Omit<RunResult, 'logFile'>;
 
 function parseSamples(args: string[]): number {
   const index = args.indexOf('--samples');
-  if (index === -1) return 3;
+  if (index === -1) {
+    return 3;
+  }
   const value = Number(args[index + 1]);
-  if (!Number.isSafeInteger(value) || value < 1) throw new Error('--samples must be a positive integer');
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error('--samples must be a positive integer');
+  }
   return value;
 }
 
@@ -59,7 +63,9 @@ function cooldown() {
 }
 
 function formatDuration(seconds: number): string {
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)}s`;
+  }
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${(seconds - minutes * 60).toFixed(1)}s`;
 }
@@ -101,7 +107,9 @@ function runApp(name: string, runner: RunnerName, runDir: string, sample: number
           };
         } else {
           const match = [...text.matchAll(SUMMARY)].at(-1);
-          if (match) counts = { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] };
+          if (match) {
+            counts = { passed: +match[1], failed: +match[2], skipped: +match[3], todo: +match[4] };
+          }
         }
         resolvePromise({ name, runner, exitCode: code ?? 1, signal, wallSeconds, counts, logFile });
       });
@@ -129,15 +137,21 @@ function printTable(results: SummaryResult[]): void {
       .trimEnd();
   console.log('\n' + fmt(header));
   console.log(widths.map((w) => '-'.repeat(w)).join('  '));
-  for (const row of rows) console.log(fmt(row));
+  for (const row of rows) {
+    console.log(fmt(row));
+  }
 }
 
 async function main() {
   const samples = parseSamples(process.argv.slice(2));
-  if (!existsSync(runnerCli)) throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
+  if (!existsSync(runnerCli)) {
+    throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
+  }
   for (const name of APPS) {
     const appRoot = join(benchmarksRoot, name);
-    if (!existsSync(join(appRoot, 'vite.config.ts'))) throw new Error(`${name} not found at ${appRoot}`);
+    if (!existsSync(join(appRoot, 'vite.config.ts'))) {
+      throw new Error(`${name} not found at ${appRoot}`);
+    }
     if (!existsSync(join(appRoot, 'node_modules/vitest/vitest.mjs'))) {
       throw new Error(`Vitest is not installed for ${name}; install the app's locked dependencies first.`);
     }
@@ -165,7 +179,9 @@ async function main() {
       `[${name}/${runner}] ${formatDuration(result.wallSeconds)} · ${tests} · exit ${result.exitCode}${result.signal ? ` (${result.signal})` : ''}`,
     );
     console.log(`  log: ${result.logFile}`);
-    if (i < schedule.length - 1) await cooldown();
+    if (i < schedule.length - 1) {
+      await cooldown();
+    }
   }
 
   const summaries: SummaryResult[] = APPS.flatMap((name) =>

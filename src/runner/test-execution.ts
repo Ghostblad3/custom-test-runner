@@ -30,7 +30,9 @@ export async function runHooks(suite: Suite, type: Hook, errors: unknown[], hook
     } catch (error) {
       errors.push(error);
 
-      if (type.startsWith('before')) break;
+      if (type.startsWith('before')) {
+        break;
+      }
     }
   }
 }
@@ -76,8 +78,12 @@ export async function runTestWithRetries(
     });
 
     await assertions.run(scope, async () => {
-      if (options.clearMocks) vi.clearAllMocks();
-      if (options.restoreMocks) vi.restoreAllMocks();
+      if (options.clearMocks) {
+        vi.clearAllMocks();
+      }
+      if (options.restoreMocks) {
+        vi.restoreAllMocks();
+      }
 
       const enteredSuites: Suite[] = [];
 
@@ -86,9 +92,13 @@ export async function runTestWithRetries(
 
         enteredSuites.push(owner);
 
-        if (owner.hooks.beforeEach.length) await runHooks(owner, 'beforeEach', errors, options.hookTimeout);
+        if (owner.hooks.beforeEach.length) {
+          await runHooks(owner, 'beforeEach', errors, options.hookTimeout);
+        }
 
-        if (errors.length) break;
+        if (errors.length) {
+          break;
+        }
       }
 
       if (!errors.length && task.body) {
@@ -102,7 +112,9 @@ export async function runTestWithRetries(
       for (let i = enteredSuites.length - 1; i >= 0; i--) {
         const owner = enteredSuites[i];
 
-        if (owner.hooks.afterEach.length) await runHooks(owner, 'afterEach', errors, options.hookTimeout);
+        if (owner.hooks.afterEach.length) {
+          await runHooks(owner, 'afterEach', errors, options.hookTimeout);
+        }
       }
 
       scope.acceptingCleanup = false;
@@ -125,7 +137,9 @@ export async function runTestWithRetries(
       await new Promise<void>((resolve) => realSetImmediate(resolve));
     });
 
-    if (!errors.length) break;
+    if (!errors.length) {
+      break;
+    }
 
     rollbackSnapshots?.();
   }

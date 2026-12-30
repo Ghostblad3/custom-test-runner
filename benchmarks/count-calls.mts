@@ -44,12 +44,14 @@ function nodes(source: string, file: string) {
       if (isNode(value)) {
         parents.set(value, node);
         visit(value);
-      } else if (Array.isArray(value))
-        for (const child of value)
+      } else if (Array.isArray(value)) {
+        for (const child of value) {
           if (isNode(child)) {
             parents.set(child, node);
             visit(child);
           }
+        }
+      }
     }
   };
   visit(rootNode);
@@ -59,15 +61,25 @@ function nameOf(node: AstNode, source: string, parents: WeakMap<AstNode, AstNode
   const parent = parents.get(node);
   const id = isNode(node.id) ? node.id : undefined;
   let name = id ? textOf(source, id) : undefined;
-  if (parent?.type === 'MethodDefinition') name = textOf(source, parent.key);
-  if (!name && parent?.type === 'VariableDeclarator') name = textOf(source, parent.id);
-  if (!name && (parent?.type === 'Property' || parent?.type === 'PropertyDefinition'))
+  if (parent?.type === 'MethodDefinition') {
     name = textOf(source, parent.key);
-  if (!name && parent?.type === 'AssignmentExpression') name = textOf(source, parent.left);
-  if (!name) name = `<anonymous@${source.slice(0, node.start).split('\n').length}>`;
+  }
+  if (!name && parent?.type === 'VariableDeclarator') {
+    name = textOf(source, parent.id);
+  }
+  if (!name && (parent?.type === 'Property' || parent?.type === 'PropertyDefinition')) {
+    name = textOf(source, parent.key);
+  }
+  if (!name && parent?.type === 'AssignmentExpression') {
+    name = textOf(source, parent.left);
+  }
+  if (!name) {
+    name = `<anonymous@${source.slice(0, node.start).split('\n').length}>`;
+  }
   let ancestor = parent;
-  while (ancestor && ancestor.type !== 'ClassDeclaration' && ancestor.type !== 'ClassExpression')
+  while (ancestor && ancestor.type !== 'ClassDeclaration' && ancestor.type !== 'ClassExpression') {
     ancestor = parents.get(ancestor);
+  }
   if (ancestor && (parent?.type === 'MethodDefinition' || parent?.type === 'PropertyDefinition')) {
     const cls = isNode(ancestor.id) ? textOf(source, ancestor.id) : 'anonymous';
     return `${cls}.${name}`;
@@ -94,7 +106,9 @@ function instrument(file: string, text: string): string {
               isNode(s.expression.callee) &&
               s.expression.callee.type === 'Super',
           );
-          if (superCall) pos = superCall.end;
+          if (superCall) {
+            pos = superCall.end;
+          }
         }
         edits.push({ pos, end: pos, text: `__c(${key});` });
       } else {
@@ -105,7 +119,9 @@ function instrument(file: string, text: string): string {
   }
   edits.sort((a, b) => b.pos - a.pos || b.end - a.end);
   let result = text;
-  for (const e of edits) result = result.slice(0, e.pos) + e.text + result.slice(e.end);
+  for (const e of edits) {
+    result = result.slice(0, e.pos) + e.text + result.slice(e.end);
+  }
   const shebang = /^#!.*\n/.exec(result)?.[0] ?? '';
   return shebang + prologue + result.slice(shebang.length);
 }
@@ -152,23 +168,27 @@ const totals = new Map<string, number>();
 let processes = 0;
 for (const f of readdirSync(countsDir)) {
   processes++;
-  for (const [k, v] of JSON.parse(readFileSync(join(countsDir, f), 'utf8')) as [string, number][])
+  for (const [k, v] of JSON.parse(readFileSync(join(countsDir, f), 'utf8')) as [string, number][]) {
     totals.set(k, (totals.get(k) ?? 0) + v);
+  }
 }
 const rows = [...totals].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
 const functionLines = new Map<string, number>();
 
 function findFunctionLine(file: string, name: string): number | undefined {
   const cacheKey = `${file}\0${name}`;
-  if (functionLines.has(cacheKey)) return functionLines.get(cacheKey);
+  if (functionLines.has(cacheKey)) {
+    return functionLines.get(cacheKey);
+  }
 
   const source = readFileSync(resolve(root, file), 'utf8');
   const { all, parents } = nodes(source, file);
-  for (const node of all)
+  for (const node of all) {
     if (isFunction(node) && isNode(node.body) && nameOf(node, source, parents) === name) {
       functionLines.set(cacheKey, source.slice(0, node.start).split('\n').length);
       break;
     }
+  }
   return functionLines.get(cacheKey);
 }
 

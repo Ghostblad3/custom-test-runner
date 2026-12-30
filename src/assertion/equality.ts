@@ -76,34 +76,54 @@ function compare(
   partial: boolean,
   seen?: Map<object, object>,
 ): boolean {
-  if (isAsymmetricMatcher(expected)) return expected.asymmetricMatch(actual);
-  if (isAsymmetricMatcher(actual)) return actual.asymmetricMatch(expected);
+  if (isAsymmetricMatcher(expected)) {
+    return expected.asymmetricMatch(actual);
+  }
+  if (isAsymmetricMatcher(actual)) {
+    return actual.asymmetricMatch(expected);
+  }
 
   for (let i = 0, n = testers.length; i < n; i++) {
     const testerResult = testers[i].call({ equals }, actual, expected, testers);
 
-    if (testerResult !== undefined) return testerResult;
+    if (testerResult !== undefined) {
+      return testerResult;
+    }
   }
 
-  if (Object.is(actual, expected)) return true;
-  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') return false;
-  if (seen?.has(actual)) return seen.get(actual) === expected;
-  if (strict && Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) return false;
+  if (Object.is(actual, expected)) {
+    return true;
+  }
+  if (!actual || !expected || typeof actual !== 'object' || typeof expected !== 'object') {
+    return false;
+  }
+  if (seen?.has(actual)) {
+    return seen.get(actual) === expected;
+  }
+  if (strict && Object.getPrototypeOf(actual) !== Object.getPrototypeOf(expected)) {
+    return false;
+  }
 
   const expectedTag = Object.prototype.toString.call(expected);
 
-  if ((!partial || expectedTag !== '[object Object]') && Object.prototype.toString.call(actual) !== expectedTag)
+  if ((!partial || expectedTag !== '[object Object]') && Object.prototype.toString.call(actual) !== expectedTag) {
     return false;
-  if (actual instanceof Error && expected instanceof Error && !partial) return actual.message === expected.message;
-  if (Array.isArray(actual) && Array.isArray(expected) && (strict || partial) && actual.length !== expected.length)
+  }
+  if (actual instanceof Error && expected instanceof Error && !partial) {
+    return actual.message === expected.message;
+  }
+  if (Array.isArray(actual) && Array.isArray(expected) && (strict || partial) && actual.length !== expected.length) {
     return false;
+  }
 
   seen ??= new Map();
   seen.set(actual, expected);
 
   try {
     if ((actual instanceof Map && expected instanceof Map) || (actual instanceof Set && expected instanceof Set)) {
-      if (actual.size !== expected.size) return false;
+      if (actual.size !== expected.size) {
+        return false;
+      }
 
       const unmatchedExpectedItems = [...expected];
 
@@ -112,7 +132,9 @@ function compare(
           compare(actualItem, expectedItem, testers, strict, partial, seen),
         );
 
-        if (matchingIndex < 0) return false;
+        if (matchingIndex < 0) {
+          return false;
+        }
 
         unmatchedExpectedItems.splice(matchingIndex, 1);
       }
@@ -133,8 +155,12 @@ function compare(
     for (let i = 0, n = expectedKeys.length; i < n; i++) {
       const key = expectedKeys[i];
 
-      if (partial ? !Reflect.has(actual, key) : strict && !Object.hasOwn(actual, key)) return false;
-      if (!compare(Reflect.get(actual, key), Reflect.get(expected, key), testers, strict, partial, seen)) return false;
+      if (partial ? !Reflect.has(actual, key) : strict && !Object.hasOwn(actual, key)) {
+        return false;
+      }
+      if (!compare(Reflect.get(actual, key), Reflect.get(expected, key), testers, strict, partial, seen)) {
+        return false;
+      }
     }
 
     if (!partial) {
@@ -143,7 +169,9 @@ function compare(
       for (let i = 0, n = actualKeys.length; i < n; i++) {
         const key = actualKeys[i];
 
-        if (!Object.hasOwn(expected, key) && (strict || Reflect.get(actual, key) !== undefined)) return false;
+        if (!Object.hasOwn(expected, key) && (strict || Reflect.get(actual, key) !== undefined)) {
+          return false;
+        }
       }
     }
 

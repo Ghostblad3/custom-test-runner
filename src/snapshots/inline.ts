@@ -55,7 +55,9 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
       locations = new Map();
       byMethod.set(method, locations);
     }
-    if (!locations.has(line)) locations.set(line, []);
+    if (!locations.has(line)) {
+      locations.set(line, []);
+    }
   }
 
   new Visitor({
@@ -67,15 +69,21 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
     CallExpression(node) {
       const { callee, arguments: args } = node;
 
-      if (node.optional || callee.type !== 'MemberExpression' || callee.optional) return;
+      if (node.optional || callee.type !== 'MemberExpression' || callee.optional) {
+        return;
+      }
 
       const { property } = callee;
 
-      if (property.type !== 'Identifier') return;
+      if (property.type !== 'Identifier') {
+        return;
+      }
 
       const locations = byMethod.get(property.name);
 
-      if (!locations) return;
+      if (!locations) {
+        return;
+      }
 
       let line = 0;
       let end = lines.length;
@@ -83,13 +91,18 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
       while (line + 1 < end) {
         const middle = (line + end) >>> 1;
 
-        if (lines[middle] <= property.start) line = middle;
-        else end = middle;
+        if (lines[middle] <= property.start) {
+          line = middle;
+        } else {
+          end = middle;
+        }
       }
 
       const candidates = locations.get(line + 1);
 
-      if (!candidates) return;
+      if (!candidates) {
+        return;
+      }
 
       const last = args.at(-1);
       const replace = last?.type === 'TemplateLiteral' || (last?.type === 'Literal' && typeof last.value === 'string');
@@ -119,12 +132,16 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
       }
     }
 
-    if (!best) throw new Error(`Cannot update ${edit.method} at ${state.file}:${edit.line}:${edit.column}`);
+    if (!best) {
+      throw new Error(`Cannot update ${edit.method} at ${state.file}:${edit.line}:${edit.column}`);
+    }
 
     let previous = best.start - 1;
 
     if (best.insert) {
-      while (previous >= 0 && /\s/.test(source[previous])) previous--;
+      while (previous >= 0 && /\s/.test(source[previous])) {
+        previous--;
+      }
     }
 
     const prefix = best.insert && source[previous] !== ',' ? ', ' : '';
@@ -141,7 +158,9 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
   let offset = 0;
 
   for (const [start, { end, text }] of [...replacements].sort(([a], [b]) => a - b)) {
-    if (start < offset) throw new Error(`Overlapping inline snapshot edits in ${state.file}`);
+    if (start < offset) {
+      throw new Error(`Overlapping inline snapshot edits in ${state.file}`);
+    }
 
     parts.push(source.slice(offset, start), text);
     offset = end;
@@ -150,5 +169,7 @@ export async function updateInline(state: InlineSnapshotState): Promise<void> {
   parts.push(source.slice(offset));
   const result = parts.join('');
 
-  if (result !== source) await writeFile(state.file, result);
+  if (result !== source) {
+    await writeFile(state.file, result);
+  }
 }

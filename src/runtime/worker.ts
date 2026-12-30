@@ -8,7 +8,9 @@ import { preloadEnvironment } from './environment.js';
 import { errorText } from '../runner/error-format.js';
 import { resolveKey } from '../modules/resolve-key.js';
 
-if (!parentPort) throw new Error('Test worker requires a parent port');
+if (!parentPort) {
+  throw new Error('Test worker requires a parent port');
+}
 
 const port = parentPort;
 let initialize: (value: WorkerOptions) => void;
@@ -17,7 +19,9 @@ const initialized = new Promise<WorkerOptions>((resolve) => {
 });
 const prewarm: WorkerPrewarm | undefined = workerData;
 
-if (prewarm) preloadEnvironment(prewarm.root, prewarm.environment);
+if (prewarm) {
+  preloadEnvironment(prewarm.root, prewarm.environment);
+}
 
 let sequence = 0;
 // Stores the promise callbacks directly; `started` is only set when wait stats are enabled.
@@ -36,8 +40,14 @@ function nextCommand() {
 
 port.on('message', (message: ParentMessage) => {
   if (message.kind === 'prefetch') {
-    for (const [url, value] of message.entries) if (!prefetched.has(url)) prefetched.set(url, value);
-    for (const [key, id] of message.resolutions) prefetchedResolutions.set(key, id);
+    for (const [url, value] of message.entries) {
+      if (!prefetched.has(url)) {
+        prefetched.set(url, value);
+      }
+    }
+    for (const [key, id] of message.resolutions) {
+      prefetchedResolutions.set(key, id);
+    }
 
     return;
   }
@@ -54,18 +64,25 @@ port.on('message', (message: ParentMessage) => {
 
   const waiter = replies.get(message.sequence);
 
-  if (!waiter) return;
+  if (!waiter) {
+    return;
+  }
 
   replies.delete(message.sequence);
 
   if (waitStats) {
     const now = performance.now();
     waitStats.waitMs += now - waiter.started;
-    if (!replies.size) waitStats.pendingMs += now - waitingSince;
+    if (!replies.size) {
+      waitStats.pendingMs += now - waitingSince;
+    }
   }
 
-  if ('error' in message) waiter.reject(new Error(message.error));
-  else waiter.resolve(message.value);
+  if ('error' in message) {
+    waiter.reject(new Error(message.error));
+  } else {
+    waiter.resolve(message.value);
+  }
 });
 
 // EXPERIMENT (CTR_WORKER_STATS=1): time this worker spends waiting for parent replies, printed once when it closes.
@@ -87,7 +104,9 @@ function send(message: Parameters<Parameters<typeof createRuntime>[1]>[0]): Prom
     const started = waitStats ? performance.now() : 0;
     if (waitStats) {
       waitStats.sends++;
-      if (!replies.size) waitingSince = started;
+      if (!replies.size) {
+        waitingSince = started;
+      }
     }
     replies.set(id, { resolve, reject, started });
     // Every caller builds a fresh message literal, so the id can be attached in place instead of copying it.
@@ -116,7 +135,9 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
 
     return ahead !== undefined ? Promise.resolve(ahead) : send(message);
   }
-  if (message.kind !== 'fetch') return send(message);
+  if (message.kind !== 'fetch') {
+    return send(message);
+  }
 
   const absolute = message.id.startsWith('/') || message.id.startsWith('file:') || /^[a-zA-Z]:[\\/]/.test(message.id);
   const key = `${absolute ? '' : (message.importer ?? '')}\0${message.id}\0${message.options ? JSON.stringify(message.options) : 'null'}`;
@@ -130,7 +151,9 @@ const request: Parameters<typeof createRuntime>[1] = (message) => {
 
     if (ahead !== undefined) {
       prefetched.delete(message.id);
-      if (waitStats) waitStats.prefetchUsed++;
+      if (waitStats) {
+        waitStats.prefetchUsed++;
+      }
     }
     fetchResult = ahead !== undefined ? Promise.resolve(ahead) : send(message);
     fetched.set(key, fetchResult);
@@ -156,14 +179,18 @@ async function serve(): Promise<WorkerCompletion> {
     while (true) {
       const task = await command;
 
-      if (task.kind === 'close') return { kind: 'closed' };
+      if (task.kind === 'close') {
+        return { kind: 'closed' };
+      }
 
       let completion: WorkerCompletion;
 
       try {
         const started = waitStats ? performance.now() : 0;
         const results = await runtime.run(task.file);
-        if (waitStats) waitStats.runMs += performance.now() - started;
+        if (waitStats) {
+          waitStats.runMs += performance.now() - started;
+        }
         completion = { kind: 'result', results, reusable: !options.isolate };
       } catch (error) {
         return {
@@ -173,7 +200,9 @@ async function serve(): Promise<WorkerCompletion> {
         };
       }
 
-      if (!completion.reusable) return completion;
+      if (!completion.reusable) {
+        return completion;
+      }
 
       command = nextCommand();
       port.postMessage(completion);
@@ -186,11 +215,12 @@ async function serve(): Promise<WorkerCompletion> {
 try {
   const completion = await serve();
 
-  if (waitStats)
+  if (waitStats) {
     writeSync(
       2,
       `[ctr-worker-wait] ${JSON.stringify({ ...waitStats, prefetchUnused: prefetched.size, lifeMs: performance.now() - born })}\n`,
     );
+  }
   flushCompileCache();
   port.postMessage(completion);
 } catch (error) {

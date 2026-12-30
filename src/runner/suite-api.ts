@@ -51,7 +51,9 @@ export const afterAll = hook('afterAll');
 export function onTestFinished(callback: TestCallback): void {
   const scope = assertions.getStore();
 
-  if (!scope?.acceptingCleanup) throw new Error('onTestFinished must be registered during a test');
+  if (!scope?.acceptingCleanup) {
+    throw new Error('onTestFinished must be registered during a test');
+  }
 
   scope.finished.push(callback);
 }

@@ -45,11 +45,17 @@ let moduleMocks: ModuleMocks | undefined;
  * @returns The value returned by this function ({ resolved: boolean; value: unknown; }[]).
  */
 export function resolvedResults(value: unknown) {
-  if (!isMockFunction(value)) throw new TypeError('Expected a spy or mock function');
+  if (!isMockFunction(value)) {
+    throw new TypeError('Expected a spy or mock function');
+  }
 
   return value.mock.results.map((result) => {
-    if (result.type !== 'return') return { resolved: false, value: undefined };
-    if (!types.isPromise(result.value)) return { resolved: true, value: result.value };
+    if (result.type !== 'return') {
+      return { resolved: false, value: undefined };
+    }
+    if (!types.isPromise(result.value)) {
+      return { resolved: true, value: result.value };
+    }
 
     const outcome = settled.get(result.value);
 
@@ -68,7 +74,9 @@ export function attachModuleMocks(controller: ModuleMocks) {
 
 /** Returns the active worker's module mock controller. */
 function getModuleMocks() {
-  if (!moduleMocks) throw new Error('Module mocking requires running tests with custom-test-runner');
+  if (!moduleMocks) {
+    throw new Error('Module mocking requires running tests with custom-test-runner');
+  }
 
   return moduleMocks;
 }
@@ -90,7 +98,9 @@ export function waitForResult<T>(callback: () => T, options: WaitForOptions, adv
  * @returns The string produced by moduleSpecifier.
  */
 function moduleSpecifier(input: ModuleTarget<unknown>): string {
-  if (typeof input === 'string') return input;
+  if (typeof input === 'string') {
+    return input;
+  }
 
   throw new TypeError('Module mocking requires a string or a transformable import() expression');
 }
@@ -117,7 +127,9 @@ function getCallerUrl() {
         // Transformed modules report their path as the script name; getFileName() is null for them.
         const file = site.getScriptNameOrSourceURL() ?? site.getFileName();
 
-        if (file && absoluteFile.test(file) && file !== import.meta.url && file !== import.meta.filename) return file;
+        if (file && absoluteFile.test(file) && file !== import.meta.url && file !== import.meta.filename) {
+          return file;
+        }
       }
     }
   } finally {
@@ -295,7 +307,9 @@ export const vi = {
         value,
       });
 
-      if (!descriptors.has(name)) descriptors.set(name, original);
+      if (!descriptors.has(name)) {
+        descriptors.set(name, original);
+      }
 
       stubbedGlobals.set(target, descriptors);
     }
@@ -306,8 +320,9 @@ export const vi = {
   unstubAllGlobals() {
     for (const [target, descriptors] of stubbedGlobals) {
       for (const [name, descriptor] of descriptors) {
-        if (descriptor) Object.defineProperty(target, name, descriptor);
-        else if (!Reflect.deleteProperty(target, name)) {
+        if (descriptor) {
+          Object.defineProperty(target, name, descriptor);
+        } else if (!Reflect.deleteProperty(target, name)) {
           throw new TypeError(`Cannot restore global ${String(name)}`);
         }
       }
@@ -324,7 +339,9 @@ export const vi = {
    * @returns The value returned by this function ({ calledWith: (...args: unknown[]) => { calledWith: any; thenReturn: (value: ReturnType<T>, limit?: { times?: number; }) => any; thenReturnOnce: (value: ReturnType<T>) => any; thenThrow: (error: unknown, limit?: { times?: number; }) => any; thenThrowOnce: (error: unknown) => any; thenResolve: (value: Awaited<ReturnType<T>>, limit?: { times?: number; }) => any; thenResolveOnce: (value: Awaited<ReturnType<T>>) => any; thenReject: (error: unknown, limit?: { times?: number; }) => any; thenRejectOnce: (error: unknown) => any; }; }).
    */
   when<T extends FunctionLike>(mock: Mock<T>, options?: Parameters<typeof when>[1]) {
-    if (!isMockFunction(mock)) throw new TypeError('Expected a mock created by vi');
+    if (!isMockFunction(mock)) {
+      throw new TypeError('Expected a mock created by vi');
+    }
 
     return when(mock, options);
   },

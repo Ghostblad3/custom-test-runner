@@ -69,7 +69,9 @@ async function runOnce(project: string, files: number): Promise<number> {
   const start = performance.now();
   const { stdout } = await exec(process.execPath, [cli, 'run'], { cwd: project, env });
   const elapsed = performance.now() - start;
-  if (!new RegExp(`\\b${files} passed\\b`).test(stdout)) throw new Error(`Expected ${files} passing tests:\n${stdout}`);
+  if (!new RegExp(`\\b${files} passed\\b`).test(stdout)) {
+    throw new Error(`Expected ${files} passing tests:\n${stdout}`);
+  }
   return elapsed;
 }
 
@@ -81,7 +83,9 @@ try {
   for (const scenario of selected) {
     const project = await createProject(scenario);
     const samples: number[] = [];
-    for (let i = 0; i < sampleCount; i++) samples.push(await runOnce(project, scenario.files));
+    for (let i = 0; i < sampleCount; i++) {
+      samples.push(await runOnce(project, scenario.files));
+    }
     samples.sort((a, b) => a - b);
     rows.push({
       benchmark: scenario.name,

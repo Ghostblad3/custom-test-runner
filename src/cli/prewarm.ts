@@ -30,8 +30,12 @@ export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
   // Vitest runs in development mode, so packages such as @emotion/sheet must get their development builds too.
   // Without it, emotion picks its production build, which writes CSS with insertRule and leaves style text empty.
   const execArgv = [...process.execArgv];
-  if (process.env.NODE_ENV !== 'production') execArgv.push('--conditions=development');
-  if (vm) execArgv.push('--experimental-vm-modules', '--experimental-import-meta-resolve');
+  if (process.env.NODE_ENV !== 'production') {
+    execArgv.push('--conditions=development');
+  }
+  if (vm) {
+    execArgv.push('--experimental-vm-modules', '--experimental-import-meta-resolve');
+  }
 
   return new ThreadWorker(new URL('../runtime/worker.js', import.meta.url), {
     workerData: prewarm,
@@ -57,7 +61,9 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
     },
   });
 
-  if (values.help) return undefined;
+  if (values.help) {
+    return undefined;
+  }
 
   const root = resolve(typeof values.root === 'string' ? values.root : process.cwd());
   let environment = typeof values.environment === 'string' ? values.environment : undefined;
@@ -103,7 +109,9 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
 export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
   const guess = guessEnvironment(args);
 
-  if (!guess) return undefined;
+  if (!guess) {
+    return undefined;
+  }
 
   let worker: Worker | undefined = spawnWorker(guess);
   let alive = true;
@@ -120,7 +128,9 @@ export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
       const taken = alive ? worker : undefined;
 
       // An exited prewarm worker has no useful result; terminate it without blocking this synchronous handoff.
-      if (!taken) void worker?.terminate();
+      if (!taken) {
+        void worker?.terminate();
+      }
 
       worker = undefined;
 

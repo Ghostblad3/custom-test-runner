@@ -17,27 +17,37 @@ function findInBase(base: string, extension: string, native: boolean) {
   if (preferred) {
     const path = `${base}${extension}`;
 
-    if (statSync(path, { throwIfNoEntry: false })?.isFile()) return path;
+    if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
+      return path;
+    }
   }
 
   for (let i = 0; i < extensions.length; i++) {
     const ext = extensions[i];
 
-    if ((native && (ext === '.tsx' || ext === '.jsx')) || (preferred && ext === extension)) continue;
+    if ((native && (ext === '.tsx' || ext === '.jsx')) || (preferred && ext === extension)) {
+      continue;
+    }
 
     const path = `${base}${ext}`;
 
-    if (statSync(path, { throwIfNoEntry: false })?.isFile()) return path;
+    if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
+      return path;
+    }
   }
 
   for (let i = 0; i < extensions.length; i++) {
     const ext = extensions[i];
 
-    if (native && (ext === '.tsx' || ext === '.jsx')) continue;
+    if (native && (ext === '.tsx' || ext === '.jsx')) {
+      continue;
+    }
 
     const path = resolve(base, `index${ext}`);
 
-    if (statSync(path, { throwIfNoEntry: false })?.isFile()) return path;
+    if (statSync(path, { throwIfNoEntry: false })?.isFile()) {
+      return path;
+    }
   }
 }
 
@@ -59,7 +69,9 @@ export function findManualMock(root: string, id: string, actual: string, native 
   if (bare) {
     const manual = findInBase(resolve(root, '__mocks__', id), extension, native);
 
-    if (manual) return manual;
+    if (manual) {
+      return manual;
+    }
   }
   if (isAbsolute(actual)) {
     return findInBase(resolve(dirname(actual), '__mocks__', basename(actual, extname(actual))), extension, native);

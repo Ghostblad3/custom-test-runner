@@ -9,7 +9,9 @@ function mount() {
   const component = {
     dirty: false,
     unmount() {
-      if (!this.dirty) return;
+      if (!this.dirty) {
+        return;
+      }
       // Save-on-leave: the save starts after an await, as the real hook's does.
       // The next test checks that this detached save settles before it runs.
       void Promise.resolve().then(() => save(this.version));
@@ -21,7 +23,9 @@ function mount() {
 }
 
 afterEach(() => {
-  for (const c of mounted) c.unmount();
+  for (const c of mounted) {
+    c.unmount();
+  }
   mounted = [];
   vi.clearAllMocks();
 });

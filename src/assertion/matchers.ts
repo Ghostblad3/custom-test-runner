@@ -21,7 +21,9 @@ function spyOrder(spy: unknown): number | undefined {
 
   const state = spy as MockState;
 
-  if (!Array.isArray(state.mock?.invocationCallOrder)) throw new TypeError('Expected a spy or mock function');
+  if (!Array.isArray(state.mock?.invocationCallOrder)) {
+    throw new TypeError('Expected a spy or mock function');
+  }
 
   return state.mock.invocationCallOrder[0];
 }
@@ -149,7 +151,9 @@ export const customMatchers = {
     n: number,
     expected: unknown,
   ) {
-    if (!Number.isSafeInteger(n) || n < 1) throw new RangeError('Call index must be a positive integer');
+    if (!Number.isSafeInteger(n) || n < 1) {
+      throw new RangeError('Call index must be a positive integer');
+    }
 
     const result = resolvedResults(value)[n - 1];
 

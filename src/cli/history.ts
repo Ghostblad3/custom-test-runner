@@ -23,9 +23,13 @@ export function planScheduleFromHistory(
   for (let i = 0, n = files.length; i < n; i++) {
     const duration = history[files[i]];
 
-    if (typeof duration === 'number') knownDurations.push(duration);
+    if (typeof duration === 'number') {
+      knownDurations.push(duration);
+    }
   }
-  if (!knownDurations.length) return undefined;
+  if (!knownDurations.length) {
+    return undefined;
+  }
   const averageDuration = knownDurations.reduce((a, b) => a + b, 0) / knownDurations.length;
   const cost = files.map((file) => history[file] ?? averageDuration);
   const order = files.map((_, i) => i).sort((a, b) => cost[b] - cost[a] || a - b);
@@ -35,11 +39,17 @@ export function planScheduleFromHistory(
   for (const index of order) {
     let target = 0;
 
-    for (let k = 1; k < width; k++) if (slotLoads[k] < slotLoads[target]) target = k;
+    for (let k = 1; k < width; k++) {
+      if (slotLoads[k] < slotLoads[target]) {
+        target = k;
+      }
+    }
     slotLoads[target] += cost[index];
     slots[target].push(index);
   }
-  for (const slot of slots) slot.sort((a, b) => a - b);
+  for (const slot of slots) {
+    slot.sort((a, b) => a - b);
+  }
 
   return { slots };
 }
@@ -60,7 +70,9 @@ export function saveDurationHistory(historyFile: string, files: string[], durati
   files.forEach((file, i) => {
     const ms = durations[i];
 
-    if (ms !== undefined) history[file] = ms;
+    if (ms !== undefined) {
+      history[file] = ms;
+    }
   });
   mkdirSync(dirname(historyFile), { recursive: true });
   writeFileSync(historyFile, JSON.stringify(history));

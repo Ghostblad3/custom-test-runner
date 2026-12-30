@@ -48,22 +48,26 @@ const inlineEdits = Array.from({ length: 300 }, (_, i) => ({
 const benchmarks = {
   'runner: collect+run 500 flat tests': async () => {
     const results = await withCollection(() => {
-      for (let i = 0; i < 500; i++)
+      for (let i = 0; i < 500; i++) {
         test(`t${i}`, () => {
           sink.value++;
         });
+      }
       return runCollected(runOptions);
     });
-    if (results.length !== 500) throw new Error('unexpected result count');
+    if (results.length !== 500) {
+      throw new Error('unexpected result count');
+    }
   },
   'runner: 20 suites x 25 tests': async () => {
     await withCollection(() => {
       for (let s = 0; s < 20; s++) {
         describe(`suite${s}`, () => {
-          for (let t = 0; t < 25; t++)
+          for (let t = 0; t < 25; t++) {
             test(`t${t}`, () => {
               sink.value++;
             });
+          }
         });
       }
       return runCollected(runOptions);
@@ -71,18 +75,27 @@ const benchmarks = {
   },
   'runner: classify 1000 skipped flat tests': async () => {
     const results = await withCollection(() => {
-      for (let i = 0; i < 1000; i++) test.skip(`t${i}`, () => {});
+      for (let i = 0; i < 1000; i++) {
+        test.skip(`t${i}`, () => {});
+      }
       return runCollected(runOptions);
     });
 
-    if (results.length !== 1000 || results[0]?.status !== 'skipped') throw new Error('unexpected skipped test results');
+    if (results.length !== 1000 || results[0]?.status !== 'skipped') {
+      throw new Error('unexpected skipped test results');
+    }
   },
   'runner: classify 1000 skipped tests at depth 8': async () => {
     const results = await withCollection(() => {
       const registerDepth = (depth: number) => {
         describe(`level${depth}`, () => {
-          if (depth < 7) registerDepth(depth + 1);
-          else for (let i = 0; i < 1000; i++) test.skip(`t${i}`, () => {});
+          if (depth < 7) {
+            registerDepth(depth + 1);
+          } else {
+            for (let i = 0; i < 1000; i++) {
+              test.skip(`t${i}`, () => {});
+            }
+          }
         });
       };
 
@@ -100,7 +113,9 @@ const benchmarks = {
   },
   'expect: 2000 toBe assertions': () =>
     assertions.run({ softErrors: [], pending: [], name: 'b', finished: [], acceptingCleanup: true }, () => {
-      for (let i = 0; i < 2000; i++) expect(i).toBe(i);
+      for (let i = 0; i < 2000; i++) {
+        expect(i).toBe(i);
+      }
     }),
   'expect: 1000 nested toEqual assertions': () =>
     assertions.run({ softErrors: [], pending: [], name: 'b', finished: [], acceptingCleanup: true }, () => {
@@ -117,7 +132,9 @@ const benchmarks = {
     }),
   'vi.fn: 20000 calls + assertion': () => {
     const fn = vi.fn((x: number) => x + 1);
-    for (let i = 0; i < 20000; i++) fn(i);
+    for (let i = 0; i < 20000; i++) {
+      fn(i);
+    }
     assertions.run({ softErrors: [], pending: [], name: 'b', finished: [], acceptingCleanup: true }, () => {
       expect(fn).toHaveBeenCalledTimes(20000);
     });
@@ -133,7 +150,9 @@ const benchmarks = {
 };
 
 async function measure(fn: () => unknown, budget: number): Promise<{ runs: number; median: number; min: number }> {
-  for (let i = 0; i < 3; i++) await fn();
+  for (let i = 0; i < 3; i++) {
+    await fn();
+  }
   const samples: number[] = [];
   const deadline = performance.now() + budget;
   while (performance.now() < deadline || samples.length < 5) {

@@ -47,7 +47,9 @@ const signature = [
 function createNamespace(value: unknown, defaultExport: unknown = value): Namespace {
   const namespace: Namespace = Object.create(null);
 
-  for (const key of Object.keys(Object(value))) namespace[key] = Reflect.get(Object(value), key);
+  for (const key of Object.keys(Object(value))) {
+    namespace[key] = Reflect.get(Object(value), key);
+  }
 
   namespace.default = defaultExport;
 
@@ -62,7 +64,9 @@ function createNamespace(value: unknown, defaultExport: unknown = value): Namesp
  */
 function copyNamedExports(target: Namespace, source: Namespace) {
   for (const key of Object.keys(source)) {
-    if (key === 'default' || key in target) continue;
+    if (key === 'default' || key in target) {
+      continue;
+    }
 
     Object.defineProperty(target, key, { enumerable: true, configurable: true, get: () => source[key] });
   }
@@ -82,7 +86,9 @@ function createVmRegistry(options: WorkerOptions) {
   const cache: NodeJS.Dict<NodeJS.Module> = Object.create(null);
 
   for (const name of Object.getOwnPropertyNames(globalThis)) {
-    if (name in context) continue;
+    if (name in context) {
+      continue;
+    }
 
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name)!;
 
@@ -148,8 +154,11 @@ function createVmRegistry(options: WorkerOptions) {
    * @returns The value returned by this function (void).
    */
   function loadJavaScriptModule(mod: NodeJS.Module, filename: string) {
-    if (options.vmNative && isEsmFile(filename, pathToFileURL(filename).href)) mod.exports = hostRequire(filename);
-    else runCommonJsScript(mod, compileCommonJsScript(filename, options.domBundle), filename);
+    if (options.vmNative && isEsmFile(filename, pathToFileURL(filename).href)) {
+      mod.exports = hostRequire(filename);
+    } else {
+      runCommonJsScript(mod, compileCommonJsScript(filename, options.domBundle), filename);
+    }
   }
 
   const extensions: NodeJS.RequireExtensions = {
@@ -158,7 +167,9 @@ function createVmRegistry(options: WorkerOptions) {
       mod.exports = context.JSON.parse(readFileSync(filename, 'utf8'));
     },
     '.node': (mod, filename) => {
-      if (!options.vmNative) throw new Error(`Native addons require isolate: true or test.vmNative: ${filename}`);
+      if (!options.vmNative) {
+        throw new Error(`Native addons require isolate: true or test.vmNative: ${filename}`);
+      }
 
       mod.exports = hostRequire(filename);
     },
@@ -191,14 +202,24 @@ function createVmRegistry(options: WorkerOptions) {
      * @returns The unknown produced by require.
      */
     const require = (id: string): unknown => {
-      if (id === 'custom-test-runner' || (options.vitestAlias && id === 'vitest')) return entries.get(api)!.namespace;
+      if (id === 'custom-test-runner' || (options.vitestAlias && id === 'vitest')) {
+        return entries.get(api)!.namespace;
+      }
 
       const filename = native.resolve(id);
 
-      if (filename === 'node:module' || filename === 'module') return LocalModule;
-      if (filename === 'node:util' || filename === 'util') return util;
-      if (isBuiltin(filename)) return native(filename);
-      if (cache[filename]) return cache[filename].exports;
+      if (filename === 'node:module' || filename === 'module') {
+        return LocalModule;
+      }
+      if (filename === 'node:util' || filename === 'util') {
+        return util;
+      }
+      if (isBuiltin(filename)) {
+        return native(filename);
+      }
+      if (cache[filename]) {
+        return cache[filename].exports;
+      }
 
       const mod = new LocalModule(filename);
       const url = pathToFileURL(filename).href;
@@ -212,8 +233,11 @@ function createVmRegistry(options: WorkerOptions) {
       try {
         const mock = Reflect.get(context, virtualModules)?.(url);
 
-        if (mock) mod.exports = mock();
-        else loader(mod, filename);
+        if (mock) {
+          mod.exports = mock();
+        } else {
+          loader(mod, filename);
+        }
 
         mod.loaded = true;
 
@@ -235,7 +259,9 @@ function createVmRegistry(options: WorkerOptions) {
    * @returns The value returned by this function (string).
    */
   function resolveModuleUrl(id: string, parent: string) {
-    if (id === 'custom-test-runner' || (options.vitestAlias && id === 'vitest')) return api;
+    if (id === 'custom-test-runner' || (options.vitestAlias && id === 'vitest')) {
+      return api;
+    }
 
     return import.meta.resolve(id, parent);
   }
@@ -247,23 +273,34 @@ function createVmRegistry(options: WorkerOptions) {
    * @returns The Namespace | undefined produced by getHostNamespace.
    */
   function getHostNamespace(url: string): Namespace | undefined {
-    if (url === viteRunner) return createNamespace(vite);
-    if (url === rolldownUtils) return createNamespace(hostRequire('rolldown/utils'));
+    if (url === viteRunner) {
+      return createNamespace(vite);
+    }
+    if (url === rolldownUtils) {
+      return createNamespace(hostRequire('rolldown/utils'));
+    }
     // happy-dom shares prototypes across windows, so its loader is evaluated in each realm instead.
-    if (url === dom && options.environment !== 'happy-dom') return createNamespace(environment);
+    if (url === dom && options.environment !== 'happy-dom') {
+      return createNamespace(environment);
+    }
     if (isBuiltin(url)) {
       const builtin = hostRequire(url);
 
-      if (url === 'node:util') return createNamespace(util);
-      if (url === 'node:module')
+      if (url === 'node:util') {
+        return createNamespace(util);
+      }
+      if (url === 'node:module') {
         return createNamespace({ ...builtin, Module: LocalModule, createRequire: createLocalRequire }, LocalModule);
+      }
 
       return createNamespace(builtin);
     }
 
     const filename = fileURLToPath(url);
 
-    if (isEsmFile(filename, url)) return undefined;
+    if (isEsmFile(filename, url)) {
+      return undefined;
+    }
 
     return createNamespace(createLocalRequire(url)(filename));
   }
@@ -282,7 +319,9 @@ function createVmRegistry(options: WorkerOptions) {
     const source = readFileSync(filename, 'utf8');
     const transformed = await moduleRunnerTransform(source, null, url, source);
 
-    if (!transformed) throw new Error(`Cannot transform ${url}`);
+    if (!transformed) {
+      throw new Error(`Cannot transform ${url}`);
+    }
 
     const { namespace } = entry;
     const runModule = compileModule(context, url, transformed.code, signature);
@@ -314,7 +353,9 @@ function createVmRegistry(options: WorkerOptions) {
   function getOrCreateEsmEntry(url: string, filename: string): EsmEntry {
     const found = entries.get(url);
 
-    if (found) return found;
+    if (found) {
+      return found;
+    }
 
     const entry: EsmEntry = { namespace: Object.create(null), started: false, evaluating: true };
 
@@ -346,7 +387,9 @@ function createVmRegistry(options: WorkerOptions) {
   function importModuleNamespace(url: string, dynamic: boolean): Namespace | Promise<Namespace> {
     const known = values.get(url);
 
-    if (known) return known;
+    if (known) {
+      return known;
+    }
 
     let entry = entries.get(url);
 
@@ -362,7 +405,9 @@ function createVmRegistry(options: WorkerOptions) {
       entry = getOrCreateEsmEntry(url, fileURLToPath(url));
     }
 
-    if (!dynamic && entry.started && entry.evaluating) return entry.namespace;
+    if (!dynamic && entry.started && entry.evaluating) {
+      return entry.namespace;
+    }
 
     return entry.evaluation!.then(() => entry.namespace);
   }
@@ -392,7 +437,9 @@ function createVmRegistry(options: WorkerOptions) {
         const mod = new SyntheticModule(
           Object.keys(namespace),
           function () {
-            for (const key of Object.keys(namespace)) this.setExport(key, namespace[key]);
+            for (const key of Object.keys(namespace)) {
+              this.setExport(key, namespace[key]);
+            }
           },
           { context, identifier: url },
         );
@@ -441,7 +488,9 @@ function patchRegExp() {
  * @returns The value returned by this function (Promise<{ run: (file: string) => Promise<import("../runner/types.js").TestResult[]>; close: () => Promise<void>; }>).
  */
 export async function createSharedRuntime(options: WorkerOptions, request: Parameters<typeof createRuntime>[1]) {
-  if (options.vmNative) patchRegExp();
+  if (options.vmNative) {
+    patchRegExp();
+  }
 
   const { load, importEntry, compile } = createVmRegistry(options);
   const instance = await dynamicImportScope.run(load, async () => {

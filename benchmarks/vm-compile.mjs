@@ -41,8 +41,11 @@ for (let round = 0; round < 32; round++) {
         filename: id,
         cachedData,
       });
-      if (cachedData) assert.equal(script.cachedDataRejected, false);
-      else cache.set(id, { code, data: script.createCachedData() });
+      if (cachedData) {
+        assert.equal(script.cachedDataRejected, false);
+      } else {
+        cache.set(id, { code, data: script.createCachedData() });
+      }
       execute = script.runInContext(context);
     } else {
       execute = compileModule(context, id, code, 'exports');
@@ -50,8 +53,11 @@ for (let round = 0; round < 32; round++) {
     const compiled = performance.now();
     await execute(exports);
     evaluate += performance.now() - compiled;
-    if (round === 0) cold += compiled - start;
-    else warm += compiled - start;
+    if (round === 0) {
+      cold += compiled - start;
+    } else {
+      warm += compiled - start;
+    }
     assert.equal(exports.value, i + 99);
   }
 }
