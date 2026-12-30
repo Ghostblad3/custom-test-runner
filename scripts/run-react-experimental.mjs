@@ -16,6 +16,35 @@ const runnerCli = join(repoRoot, 'dist', 'cli.js');
 const benchmarksRoot = resolve(process.env.REACT_EXPERIMENTAL_DIR ?? join(repoRoot, 'react-experimental-benchmarks'));
 const APPS = ['react-app', 'react-app-global-mui-mocks', 'react-app-heavy-barrelled'];
 const SUMMARY = /^(\d+) passed, (\d+) failed, (\d+) skipped, (\d+) todo$/gm;
+const COOLDOWN_MS = 20_000;
+
+function parseSamples(args) {
+  const index = args.indexOf('--samples');
+  if (index === -1) return 3;
+  const value = Number(args[index + 1]);
+  if (!Number.isSafeInteger(value) || value < 1) throw new Error('--samples must be a positive integer');
+  return value;
+}
+
+function shuffle(items) {
+  const shuffled = [...items];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+  return shuffled;
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function cooldown() {
+  console.log('  cooling down for 20s');
+  return new Promise((resolvePromise) => setTimeout(resolvePromise, COOLDOWN_MS));
+}
 
 function formatDuration(seconds) {
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
@@ -24,9 +53,9 @@ function formatDuration(seconds) {
 }
 
 /** Runs one app to completion (no timeout) and returns its counts and wall time. */
-function runApp(name, runDir) {
+function runApp(name, runDir, sample) {
   const appRoot = join(benchmarksRoot, name);
-  const logFile = join(runDir, `${name}.log`);
+  const logFile = join(runDir, `${name}-sample-${sample}.log`);
   const log = createWriteStream(logFile);
   const started = performance.now();
   const args = [runnerCli, 'run', '--root', '.', '--vitest-alias'];
@@ -76,6 +105,7 @@ function printTable(results) {
 }
 
 async function main() {
+  const samples = parseSamples(process.argv.slice(2));
   if (!existsSync(runnerCli)) throw new Error(`Runner not built: ${runnerCli} is missing. Run "pnpm build" first.`);
   for (const name of APPS) {
     const appRoot = join(benchmarksRoot, name);
@@ -87,9 +117,13 @@ async function main() {
   mkdirSync(runDir, { recursive: true });
 
   const results = [];
-  for (const name of APPS) {
-    console.log(`\n== running ${name} (workers, isolate: false) in ${join(benchmarksRoot, name)} ==`);
-    const result = await runApp(name, runDir);
+  const schedule = Array.from({ length: samples }, () => shuffle(APPS)).flat();
+  console.log(`Running ${samples} samples per app in shuffled order with a 20s cooldown between runs.`);
+  for (let i = 0; i < schedule.length; i++) {
+    const name = schedule[i];
+    const sample = Math.floor(i / APPS.length) + 1;
+    console.log(`\n== sample ${sample}/${samples}: ${name} (workers, isolate: false) ==`);
+    const result = await runApp(name, runDir, sample);
     results.push(result);
     const tests = result.counts
       ? `${result.counts.passed} passed, ${result.counts.failed} failed, ${result.counts.skipped} skipped, ${result.counts.todo} todo`
@@ -98,9 +132,23 @@ async function main() {
       `[${name}] ${formatDuration(result.wallSeconds)} · ${tests} · exit ${result.exitCode}${result.signal ? ` (${result.signal})` : ''}`,
     );
     console.log(`  log: ${result.logFile}`);
+    if (i < schedule.length - 1) await cooldown();
   }
 
-  printTable(results);
+  const summaries = APPS.map((name) => {
+    const appResults = results.filter((result) => result.name === name);
+    return {
+      name,
+      counts: appResults.at(-1)?.counts,
+      exitCode: appResults.every((result) => result.exitCode === 0) ? 0 : 1,
+      wallSeconds: median(appResults.map((result) => result.wallSeconds)),
+      signal: appResults.find((result) => result.signal)?.signal,
+    };
+  });
+  console.log('\nMedian wall time by app:');
+  printTable(summaries);
+  console.log(`\nRun order: ${schedule.join(' → ')}`);
+  console.log(`Individual logs: ${runDir}`);
   process.exitCode = results.every((r) => r.exitCode === 0 && r.counts) ? 0 : 1;
 }
 
