@@ -65,6 +65,45 @@ const benchmarks = {
       return runCollected(runOptions);
     });
   },
+  'runner: classify 1000 skipped flat tests': async () => {
+    const results = await withCollection(() => {
+      for (let i = 0; i < 1000; i++) test.skip(`t${i}`, () => {});
+      return runCollected(runOptions);
+    });
+
+    if (results.length !== 1000 || results[0]?.status !== 'skipped') throw new Error('unexpected skipped test results');
+  },
+  'runner: classify 1000 skipped tests at depth 8': async () => {
+    const results = await withCollection(() => {
+      const registerDepth = (depth) => {
+        describe(`level${depth}`, () => {
+          if (depth < 7) registerDepth(depth + 1);
+          else for (let i = 0; i < 1000; i++) test.skip(`t${i}`, () => {});
+        });
+      };
+
+      registerDepth(0);
+      return runCollected(runOptions);
+    });
+
+    if (
+      results.length !== 1000 ||
+      results[0]?.status !== 'skipped' ||
+      results[0]?.name !== 'level0 > level1 > level2 > level3 > level4 > level5 > level6 > level7 > t0'
+    ) {
+      throw new Error('unexpected deeply nested skipped test results');
+    }
+  },
+  'expect: 2000 toBe assertions': () =>
+    assertions.run({ softErrors: [], pending: [], name: 'b', finished: [], acceptingCleanup: true }, () => {
+      for (let i = 0; i < 2000; i++) expect(i).toBe(i);
+    }),
+  'expect: 1000 nested toEqual assertions': () =>
+    assertions.run({ softErrors: [], pending: [], name: 'b', finished: [], acceptingCleanup: true }, () => {
+      for (let i = 0; i < 1000; i++) {
+        expect({ a: [i, 2], b: 'x' }).toEqual({ a: [i, 2], b: 'x' });
+      }
+    }),
   'expect: 2000 toBe/toEqual assertions': () =>
     assertions.run({ softErrors: [], pending: [], name: 'b', finished: [], acceptingCleanup: true }, () => {
       for (let i = 0; i < 1000; i++) {

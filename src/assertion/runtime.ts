@@ -55,6 +55,15 @@ type Matcher = (this: MatcherContext, ...args: never[]) => MatchResult | Promise
 const registry = new Map<string, Matcher>();
 
 /**
+ * Checks whether a matcher is registered for direct assertion dispatch.
+ * @param name Matcher name after alias resolution.
+ * @returns Whether a matcher with that name is installed.
+ */
+export function hasMatcher(name: string): boolean {
+  return registry.has(name);
+}
+
+/**
  * Creates the context passed to a matcher invocation.
  * @param isNot Whether matcher results should be negated.
  * @param promise Promise assertion mode to apply.
