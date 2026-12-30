@@ -105,3 +105,24 @@ NODE_OPTIONS="--import ./scripts/compile-cache.mjs" node node_modules/vitest/vit
 NODE_OPTIONS="--import ./scripts/compile-cache.mjs" node /home/igris/custom-test-runner/dist/cli.js run --root . --vitest-alias --no-isolate
 NODE_OPTIONS="--import ./scripts/compile-cache.mjs" node /home/igris/custom-test-runner/dist/cli.js run --root . --vitest-alias --isolate
 ```
+
+## 7. Randomized comparison with 20-second cooldowns (2026-12-30)
+
+The current `pnpm bench:react-experimental` script ran three samples for each app and runner. It shuffled all six app/runner combinations within each round and waited 20 seconds between runs. Both tools used each app's `vite.config.ts` and compile-cache preload. All 18 runs passed the same 1835 tests. Times below are the per-run wall times printed by the script; averages use those displayed one-decimal values.
+
+| App | Runner | Round 1 | Round 2 | Round 3 | Average |
+|---|---|---:|---:|---:|---:|
+| react-app | Vitest | 15.2s | 14.2s | 14.3s | **14.6s** |
+| react-app | custom-test-runner | 8.0s | 6.9s | 7.4s | **7.4s** |
+| react-app-global-mui-mocks | Vitest | 7.4s | 6.5s | 6.6s | **6.8s** |
+| react-app-global-mui-mocks | custom-test-runner | 4.1s | 4.1s | 3.7s | **4.0s** |
+| react-app-heavy-barrelled | Vitest | 18.6s | 16.9s | 16.4s | **17.3s** |
+| react-app-heavy-barrelled | custom-test-runner | 9.7s | 9.4s | 9.0s | **9.4s** |
+
+| App | Vitest average | custom-test-runner average | Vitest / runner | Runner less wall time |
+|---|---:|---:|---:|---:|
+| react-app | 14.6s | 7.4s | 1.96x | **49.0%** |
+| react-app-global-mui-mocks | 6.8s | 4.0s | 1.72x | **42.0%** |
+| react-app-heavy-barrelled | 17.3s | 9.4s | 1.85x | **45.9%** |
+
+The percentage is the runner's reduction in wall time relative to Vitest. Results are specific to this machine and run session; the cooldown reduces thermal drift but does not measure CPU temperature or frequency.
