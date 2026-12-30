@@ -27,14 +27,13 @@ export function lineage(entry: Entry): Entry[] {
  * @returns A display name separated by ` > `.
  */
 export function fullName(entry: Entry): string {
-  const entries = lineage(entry);
-  const names: string[] = [];
+  let name = entry.name;
+  let parent = entry.parent?.name ? entry.parent : undefined;
 
-  for (let i = 0, n = entries.length; i < n; i++) {
-    const name = entries[i].name;
-
-    if (name) names.push(name);
+  while (parent) {
+    name = name ? `${parent.name} > ${name}` : parent.name;
+    parent = parent.parent?.name ? parent.parent : undefined;
   }
 
-  return names.join(' > ');
+  return name;
 }
