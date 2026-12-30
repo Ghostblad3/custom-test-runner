@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createContext, Script } from 'node:vm';
@@ -12,7 +12,7 @@ const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 const cli = join(root, 'dist', 'cli.js');
 
-async function fixture(t, files) {
+async function fixture(t: TestContext, files: Record<string, string>) {
   const cwd = await mkdtemp(join(root, '.fixture-'));
   t.after(() => rm(cwd, { force: true, recursive: true }));
   for (const [file, contents] of Object.entries(files)) {
@@ -20,12 +20,12 @@ async function fixture(t, files) {
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, contents);
   }
-  const runWithEnv = (env, ...args) =>
+  const runWithEnv = (env: NodeJS.ProcessEnv, ...args: string[]) =>
     exec(process.execPath, [cli, 'run', ...args], {
       cwd,
       env: { ...process.env, NO_COLOR: '1', ...env },
     });
-  return { cwd, run: (...args) => runWithEnv({}, ...args), runWithEnv };
+  return { cwd, run: (...args: string[]) => runWithEnv({}, ...args), runWithEnv };
 }
 
 test('polls thrown errors and pending promises with real and fake timers', async (t) => {
@@ -174,7 +174,7 @@ test('reads static Vitest snapshots, preserves their format on update, and rejec
   await writeFile(path, header + 'exports[`legacy > value 1`] = `${process.exit(0)}`;\n');
   await assert.rejects(
     run('--vitest-alias'),
-    (error) => error.code === 1 && /Unsupported snapshot entry/.test(error.stderr),
+    (error: { code: number; stderr: string }) => error.code === 1 && /Unsupported snapshot entry/.test(error.stderr),
   );
 });
 
@@ -396,7 +396,7 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
     ['node', 4, false],
     ['jsdom', 8, false],
     ['jsdom', 8, true],
-  ]) {
+  ] as [string, number, boolean][]) {
     await t.test(`${environment}, ${workers} workers, ${single ? 1 : 12} files`, async () => {
       const count = single ? 1 : 12;
       const { stdout, stderr } = await runWithEnv(
@@ -409,7 +409,11 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
       );
       assert.equal(stderr, '');
       assert.match(stdout, new RegExp(`${count} passed, 0 failed, 0 skipped, 0 todo`));
-      const { live, peak, runs } = JSON.parse(await readFile(join(cwd, 'workers.json'), 'utf8'));
+      const { live, peak, runs } = JSON.parse(await readFile(join(cwd, 'workers.json'), 'utf8')) as {
+        live: number;
+        peak: number;
+        runs: string[][];
+      };
       assert.equal(live, 0);
       assert.ok(peak > 0 && peak <= Math.min(workers, count), `peak live workers: ${peak}`);
       assert.equal(runs.length, count);
@@ -478,7 +482,7 @@ test('prefetches imports ahead of a worker and keeps one module instance per wor
   const { stdout, stderr } = await runWithEnv({ CTR_WORKER_STATS: '1' }, '--maxWorkers', '1');
 
   assert.match(stdout, /2 passed, 0 failed/);
-  const stats = JSON.parse(stderr.match(/\[ctr-worker-stats\] (.*)/)[1]);
+  const stats = JSON.parse(stderr.match(/\[ctr-worker-stats\] (.*)/)![1]!);
   assert.ok(stats.prefetched > 0, 'the parent should prefetch imports ahead of the worker');
 });
 
@@ -565,9 +569,9 @@ test('VM compilation reuses scripts but binds each wrapper to its own global and
 test('VM compilation evicts cold modules before recently reused ones', (t) => {
   const run = t.mock.method(Script.prototype, 'runInContext');
   const context = createContext();
-  const script = (id) => {
+  const script = (id: string) => {
     compileModule(context, id, 'return 1', '');
-    return run.mock.calls.at(-1).this;
+    return run.mock.calls.at(-1)!.this;
   };
   const cold = script('cold');
   const hot = script('hot');
@@ -793,7 +797,7 @@ test('reports soft assertion failures and test timeouts', async (t) => {
       test('hangs', () => new Promise(() => {}), 25)
     `,
   });
-  await assert.rejects(run(), (error) => {
+  await assert.rejects(run(), (error: { code: number; stderr: string; stdout: string }) => {
     assert.equal(error.code, 1);
     assert.match(error.stderr, /first failure/);
     assert.match(error.stderr, /second failure/);
@@ -959,7 +963,7 @@ test('rewrites mock hoists from new Vite source when the module ID is unchanged'
   const { createHoistTransform } = await import('../dist/modules/hoists.js');
   const rewrite = createHoistTransform();
   const id = '/example.js';
-  const source = (target) => `const value = await __vite_ssr_import__("./value");\nvi.mock("${target}");`;
+  const source = (target: string) => `const value = await __vite_ssr_import__("./value");\nvi.mock("${target}");`;
   assert.ok(rewrite(source('./first'), id).startsWith('vi.mock("./first");\n'));
   assert.ok(rewrite(source('./second'), id).startsWith('vi.mock("./second");\n'));
   assert.equal(rewrite('export const value = 42', id), 'export const value = 42');
@@ -1357,7 +1361,7 @@ test('sequence.shuffle replays the same order for the same seed and changes it f
     'a.test.ts': `import { test } from 'custom-test-runner'\n${tests}\n`,
     'b.test.ts': `import { test } from 'custom-test-runner'\n${tests}\n`,
   });
-  const order = async (...args) => {
+  const order = async (...args: string[]) => {
     const { stdout } = await run('--sequence.shuffle', ...args);
     return stdout.split('\n').filter((line) => line.startsWith('passed '));
   };

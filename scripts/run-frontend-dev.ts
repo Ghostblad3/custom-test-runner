@@ -11,8 +11,18 @@ const runnerCli = join(repoRoot, 'dist', 'cli.js');
 const frontendRoot = resolve(process.env.FRONTEND_DEV ?? join(repoRoot, '..', 'frontend-dev'));
 const SUMMARY = /^(\d+) passed, (\d+) failed, (\d+) skipped, (\d+) todo$/gm;
 
+type TestCounts = { passed: number; failed: number; skipped: number; todo: number };
+type RunResult = {
+  name: string;
+  exitCode: number;
+  signal: NodeJS.Signals | null;
+  wallSeconds: number;
+  counts: TestCounts | null;
+  logFile: string;
+};
+
 /** Writes a wrapper config that reuses frontend-dev's vite.config and overrides only the isolation settings. */
-function writeConfig(dir) {
+function writeConfig(dir: string): string {
   const file = join(dir, 'workers.config.mts');
   const overrides = JSON.stringify({ isolate: false, vm: false });
   writeFileSync(
@@ -28,7 +38,7 @@ function writeConfig(dir) {
 }
 
 /** Runs one mode to completion (no timeout) and returns its counts, wall time and optional resources. */
-function runMode(name, configFile, runDir) {
+function runMode(name: string, configFile: string, runDir: string): Promise<RunResult> {
   const logFile = join(runDir, `${name}.log`);
   // NODE_FLAGS="--max-semi-space-size=64 ..." passes node/V8 flags (process-wide, so they reach the worker threads too).
   const nodeFlags = (process.env.NODE_FLAGS ?? '').split(/\s+/).filter(Boolean);
@@ -54,13 +64,13 @@ function runMode(name, configFile, runDir) {
   });
 }
 
-function formatDuration(seconds) {
+function formatDuration(seconds: number): string {
   if (seconds < 60) return `${seconds.toFixed(1)}s`;
   const minutes = Math.floor(seconds / 60);
   return `${minutes}m ${(seconds - minutes * 60).toFixed(1)}s`;
 }
 
-function describeRun(result) {
+function describeRun(result: RunResult): string {
   const { counts } = result;
   const tests = counts
     ? `${counts.passed} passed, ${counts.failed} failed, ${counts.skipped} skipped, ${counts.todo} todo`

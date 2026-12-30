@@ -7,7 +7,7 @@ import { performance } from 'node:perf_hooks';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const dist = (path) => pathToFileURL(`${root}dist/${path}`).href;
+const dist = (path: string) => pathToFileURL(`${root}dist/${path}`).href;
 const environment = process.env.BENCH_ENV ?? 'jsdom';
 
 const { setupEnvironment } = await import(dist('runtime/environment.js'));
@@ -25,12 +25,12 @@ const { vi } = await import(dist('vi/api.js'));
 const h = React.createElement;
 const runOptions = { testTimeout: 5000, hookTimeout: 5000, restoreMocks: false, clearMocks: false };
 
-function Counter({ label = 'Count' }) {
+function Counter({ label = 'Count' }: { label?: string }) {
   const [count, set] = React.useState(0);
   return h('button', { onClick: () => set(count + 1) }, `${label}: ${count}`);
 }
 
-function List({ items, onSelect }) {
+function List({ items, onSelect }: { items: Array<{ id: number; name: string }>; onSelect: (id: number) => void }) {
   return h(
     'ul',
     null,
@@ -38,7 +38,7 @@ function List({ items, onSelect }) {
   );
 }
 
-function Form({ onSubmit }) {
+function Form({ onSubmit }: { onSubmit: (data: { name: string; agree: boolean }) => void }) {
   const [name, setName] = React.useState('');
   const [agree, setAgree] = React.useState(false);
   return h(
@@ -73,12 +73,12 @@ function Themed() {
 const items = Array.from({ length: 200 }, (_, id) => ({ id, name: `Item ${id}` }));
 
 /** Runs a synthetic test file and fails the benchmark if any test fails. */
-async function runFile(register, expected) {
+async function runFile(register: () => unknown, expected: number): Promise<void> {
   const results = await withCollection(() => {
     register();
     return runCollected(runOptions);
   });
-  const failed = results.filter((result) => result.status !== 'passed');
+  const failed = results.filter((result: { status: string }) => result.status !== 'passed');
   if (failed.length || results.length !== expected) {
     throw new Error(`Unexpected results: ${JSON.stringify(failed.slice(0, 2))} (${results.length}/${expected})`);
   }
@@ -115,7 +115,7 @@ const benchmarks = {
           const onSubmit = vi.fn();
           render(h(Form, { onSubmit }));
           const send = screen.getByRole('button', { name: 'Send' });
-          expect(send.disabled).toBe(true);
+          expect((send as HTMLButtonElement).disabled).toBe(true);
           fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ada' } });
           fireEvent.click(screen.getByLabelText('Agree'));
           fireEvent.click(send);
@@ -139,7 +139,7 @@ const benchmarks = {
   'describe + beforeEach + 20 render tests': () =>
     runFile(() => {
       describe('suite', () => {
-        let label;
+        let label: string;
         beforeEach(() => {
           label = 'Total';
         });
@@ -154,9 +154,9 @@ const benchmarks = {
     }, 20),
 };
 
-async function measure(fn, budget) {
+async function measure(fn: () => unknown, budget: number): Promise<{ runs: number; median: number; min: number }> {
   for (let i = 0; i < 2; i++) await fn();
-  const samples = [];
+  const samples: number[] = [];
   const deadline = performance.now() + budget;
   while (performance.now() < deadline || samples.length < 5) {
     const start = performance.now();
@@ -170,7 +170,7 @@ async function measure(fn, budget) {
 const filter = process.argv[2];
 const selected = Object.entries(benchmarks).filter(([name]) => !filter || name.includes(filter));
 const budget = Number(process.env.BENCH_TOTAL_MS ?? 2000) / selected.length;
-const rows = [];
+const rows: Array<{ benchmark: string; runs: number; 'median ms': number; 'min ms': number }> = [];
 for (const [name, fn] of selected) {
   const { runs, median, min } = await measure(fn, budget);
   rows.push({ benchmark: name, runs, 'median ms': +median.toFixed(3), 'min ms': +min.toFixed(3) });

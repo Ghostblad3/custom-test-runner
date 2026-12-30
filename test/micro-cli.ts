@@ -1,5 +1,5 @@
 // CLI-level React unit-test benchmarks: generates tiny TSX projects and times `dist/cli.js run`.
-// Covers startup, Vite transforms, worker launch and module loading, which test/micro.mjs does not.
+// Covers startup, Vite transforms, worker launch and module loading, which test/micro.ts does not.
 // Whole run stays under 5 s (needs a built dist/).
 // Usage: pnpm bench:micro:cli [filter]   (BENCH_SAMPLES sets runs per scenario, default 2; each run is ~0.6 s)
 import { execFile } from 'node:child_process';
@@ -16,7 +16,7 @@ const cli = join(root, 'dist', 'cli.js');
 const env = { ...process.env, NO_COLOR: '1', CI: 'true' };
 const workspace = await mkdtemp(join(tmpdir(), 'micro-cli-'));
 
-const reactTest = (index) => `
+const reactTest = (index: number) => `
   import React, { useState } from 'react'
   import { fireEvent, render, screen } from '@testing-library/react'
   import { expect, test } from 'custom-test-runner'
@@ -31,7 +31,7 @@ const reactTest = (index) => `
     expect(button.textContent).toBe('Count: 1')
   })
 `;
-const nodeTest = (index) => `
+const nodeTest = (index: number) => `
   import { expect, test } from 'custom-test-runner'
   test('range ${index}', () => {
     const values: number[] = [1, 2, 3].map((n) => n * 2)
@@ -45,7 +45,9 @@ const scenarios = [
   { name: 'react + happy-dom: 3 files', environment: 'happy-dom', files: 3, source: reactTest, ext: 'tsx' },
 ];
 
-async function createProject({ name, environment, files, source, ext }) {
+type Scenario = { name: string; environment: string; files: number; source: (index: number) => string; ext: string };
+
+async function createProject({ name, environment, files, source, ext }: Scenario): Promise<string> {
   const project = join(workspace, name.replace(/\W+/g, '-'));
   await mkdir(join(project, 'node_modules', '@testing-library'), { recursive: true });
   for (const dependency of ['react', 'react-dom', 'jsdom', 'happy-dom', '@testing-library/react']) {
@@ -63,7 +65,7 @@ async function createProject({ name, environment, files, source, ext }) {
   return project;
 }
 
-async function runOnce(project, files) {
+async function runOnce(project: string, files: number): Promise<number> {
   const start = performance.now();
   const { stdout } = await exec(process.execPath, [cli, 'run'], { cwd: project, env });
   const elapsed = performance.now() - start;
@@ -74,11 +76,11 @@ async function runOnce(project, files) {
 const filter = process.argv[2];
 const selected = scenarios.filter(({ name }) => !filter || name.includes(filter));
 const sampleCount = Number(process.env.BENCH_SAMPLES ?? 2);
-const rows = [];
+const rows: Array<{ benchmark: string; runs: number; 'median ms': number; 'min ms': number }> = [];
 try {
   for (const scenario of selected) {
     const project = await createProject(scenario);
-    const samples = [];
+    const samples: number[] = [];
     for (let i = 0; i < sampleCount; i++) samples.push(await runOnce(project, scenario.files));
     samples.sort((a, b) => a - b);
     rows.push({
