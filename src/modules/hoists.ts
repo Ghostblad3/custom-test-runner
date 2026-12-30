@@ -1,4 +1,4 @@
-import { type ESTree, parseSync, Visitor } from 'rolldown/utils';
+import { type ESTree, parse, Visitor } from 'rolldown/utils';
 import MagicString from 'magic-string';
 import { ssrDynamicImportKey, ssrImportKey } from 'vite/module-runner';
 
@@ -221,9 +221,9 @@ function preserveSourceMap(code: string, prefix: string): string {
  * Moves Vitest-compatible mock declarations ahead of transformed static imports.
  * @param code Source code being compiled or transformed.
  * @param id Module identifier or specifier being processed.
- * @returns The string produced by rewriteHoists.
+ * @returns The rewritten source.
  */
-function rewriteHoists(code: string, id: string): string {
+async function rewriteHoists(code: string, id: string): Promise<string> {
   // Scan common modules once; detailed mock detection only runs on candidate files.
   if (!/\.(?:doMock|doUnmock|mock|unmock|hoisted)\s*\(/.test(code)) {
     return code;
@@ -236,7 +236,7 @@ function rewriteHoists(code: string, id: string): string {
     return code;
   }
 
-  const parsed = parseSync(id, code, { lang: 'js', sourceType: 'module', preserveParens: false });
+  const parsed = await parse(id, code, { lang: 'js', sourceType: 'module', preserveParens: false });
   const errors = parsed.errors;
 
   if (errors.length) {
@@ -268,14 +268,14 @@ function rewriteHoists(code: string, id: string): string {
 export function createHoistTransform() {
   const cache = new Map<string, { source: string; rewritten: string }>();
 
-  return (source: string, id: string): string => {
+  return async (source: string, id: string): Promise<string> => {
     const cachedTransform = cache.get(id);
 
     if (cachedTransform?.source === source) {
       return cachedTransform.rewritten;
     }
 
-    const rewritten = rewriteHoists(source, id);
+    const rewritten = await rewriteHoists(source, id);
 
     cache.set(id, { source, rewritten });
 

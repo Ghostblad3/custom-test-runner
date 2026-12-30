@@ -1,5 +1,18 @@
 # Abandoned optimizations
 
+## Compiled module wrapper cache
+
+Experimented on 2026-12-30. An instrumented React app run showed that each reused worker evaluated the setup file about 120 times. The prototype added a per-worker, 32-entry least-recently-used cache of compiled module wrappers, keyed by module ID and checked against transformed source. It still executed the wrapper on every evaluation, so setup hooks continued to run. The prototype was removed because it did not demonstrate a consistent end-to-end gain; this does not rule out other compilation optimizations.
+
+Wall-clock seconds, three sequential samples per build. All runs passed 1,835 tests with no failures, skips, or todos.
+
+| Workload | Baseline | Compiled wrapper cache | Baseline median | Cache median |
+| --- | --- | --- | ---: | ---: |
+| react-app | 7.28, 7.20, 7.28 | 7.45, 7.28, 7.36 | 7.28 | 7.36 |
+| react-app-heavy-barrelled | 9.41, 9.12, 9.53 | 9.07, 9.40, 9.26 | 9.41 | 9.26 |
+
+Runs used Node 26.15.0, the apps' compile-cache preload and `isolate: false` configuration, and the default limit of eight workers. Builds were compared in A/B, B/A, A/B order within each workload; runs did not overlap. The app caches and scheduling history were not cleared, and OS caches were not controlled. The small differences and three samples do not establish a meaningful speedup. The benchmark checked exit status and summary counts, not individual test identities.
+
 ## Lazy barrel imports
 
 Experimented on 2026-12-29. The prototype let a project opt an explicit named re-export barrel into loading only the branches used by static named imports. It required import analysis, extra module resolution and routing, and conservative fallback for unsupported imports and mocks.
