@@ -1,1 +1,1 @@
-export default { test: { isolate: false } }
+export default { test: { isolate: false } };

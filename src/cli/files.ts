@@ -1,9 +1,9 @@
-import { glob } from 'node:fs/promises'
-import { isAbsolute, relative, resolve } from 'node:path'
-import picomatch from 'picomatch'
+import { glob } from 'node:fs/promises';
+import { isAbsolute, relative, resolve } from 'node:path';
+import picomatch from 'picomatch';
 
-const defaultInclude = ['**/*.{test,spec}.{js,jsx,ts,tsx,mjs,mts,cjs,cts}']
-const defaultExclude = ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/coverage/**']
+const defaultInclude = ['**/*.{test,spec}.{js,jsx,ts,tsx,mjs,mts,cjs,cts}'];
+const defaultExclude = ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/coverage/**'];
 
 /**
  * Finds and sorts test paths after applying include, exclude, and positional filters.
@@ -21,11 +21,11 @@ export async function discoverTestFiles(
   filters: string[],
   dir?: string,
 ): Promise<string[]> {
-  const configuredExcludes = typeof extraExclude === 'string' ? [extraExclude] : (extraExclude ?? [])
-  const exclude = picomatch([...defaultExclude, ...configuredExcludes], { dot: true })
+  const configuredExcludes = typeof extraExclude === 'string' ? [extraExclude] : (extraExclude ?? []);
+  const exclude = picomatch([...defaultExclude, ...configuredExcludes], { dot: true });
   // `dir` (Vitest's test.dir) limits the search; include, exclude and filters match project-root paths.
-  const base = dir ? resolve(root, dir) : root
-  const files: string[] = []
+  const base = dir ? resolve(root, dir) : root;
+  const files: string[] = [];
 
   for await (const path of glob(include ?? defaultInclude, {
     cwd: base,
@@ -35,23 +35,23 @@ export async function discoverTestFiles(
      * @returns Returns a value of type boolean.
      */
     exclude: (entry) => {
-      const rel = relative(root, resolve(base, entry)).replaceAll('\\', '/')
+      const rel = relative(root, resolve(base, entry)).replaceAll('\\', '/');
 
-      return exclude(`${rel}/`) || exclude(rel)
+      return exclude(`${rel}/`) || exclude(rel);
     },
   })) {
-    const full = resolve(base, path)
-    const normalized = relative(root, full).replaceAll('\\', '/')
+    const full = resolve(base, path);
+    const normalized = relative(root, full).replaceAll('\\', '/');
 
     if (
       !exclude(normalized) &&
       (!filters.length || filters.some((filter) => normalized.includes(filter.replaceAll('\\', '/'))))
     ) {
-      files.push(full)
+      files.push(full);
     }
   }
 
-  return files.sort()
+  return files.sort();
 }
 
 /**
@@ -61,16 +61,16 @@ export async function discoverTestFiles(
  * @returns The string[] produced by resolveSetupFiles.
  */
 export function resolveSetupFiles(root: string, setupFiles: string | string[] | undefined): string[] {
-  if (setupFiles === undefined) return []
+  if (setupFiles === undefined) return [];
 
-  const paths = typeof setupFiles === 'string' ? [setupFiles] : setupFiles
-  const resolved: string[] = []
+  const paths = typeof setupFiles === 'string' ? [setupFiles] : setupFiles;
+  const resolved: string[] = [];
 
   for (let i = 0, n = paths.length; i < n; i++) {
-    const path = paths[i]
+    const path = paths[i];
 
-    resolved.push(isAbsolute(path) ? path : resolve(root, path))
+    resolved.push(isAbsolute(path) ? path : resolve(root, path));
   }
 
-  return resolved
+  return resolved;
 }

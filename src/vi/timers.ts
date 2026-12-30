@@ -1,17 +1,17 @@
-import { type Clock, install, withGlobal } from '@sinonjs/fake-timers'
-import { syncBuiltinESMExports } from 'node:module'
+import { type Clock, install, withGlobal } from '@sinonjs/fake-timers';
+import { syncBuiltinESMExports } from 'node:module';
 
-type TimerOptions = NonNullable<Parameters<typeof install>[0]>
-type FakeMethod = NonNullable<TimerOptions['toFake']>[number]
+type TimerOptions = NonNullable<Parameters<typeof install>[0]>;
+type FakeMethod = NonNullable<TimerOptions['toFake']>[number];
 
 export type FakeTimersOptions = TimerOptions & {
-  toNotFake?: FakeMethod[]
-  fakeNodeBuiltins?: boolean
-}
+  toNotFake?: FakeMethod[];
+  fakeNodeBuiltins?: boolean;
+};
 
-const realDate = Date
-let timers: ReturnType<typeof install> | undefined
-let timersPatchNodeBuiltins = false
+const realDate = Date;
+let timers: ReturnType<typeof install> | undefined;
+let timersPatchNodeBuiltins = false;
 
 /**
  * Returns the installed clock or explains how to enable one.
@@ -19,9 +19,9 @@ let timersPatchNodeBuiltins = false
  * @throws If fake timers are not enabled.
  */
 function clock(): Clock {
-  if (!timers) throw new Error('Fake timers are not enabled. Call vi.useFakeTimers() first.')
+  if (!timers) throw new Error('Fake timers are not enabled. Call vi.useFakeTimers() first.');
 
-  return timers
+  return timers;
 }
 
 /**
@@ -30,7 +30,7 @@ function clock(): Clock {
  * @returns Nothing; does nothing when fake timers are disabled.
  */
 export function advanceFakeTime(milliseconds: number): void {
-  timers?.tick(milliseconds)
+  timers?.tick(milliseconds);
 }
 
 /**
@@ -46,9 +46,9 @@ export function createTimerApi() {
      */
     useFakeTimers(options?: FakeTimersOptions): void {
       if (!timers) {
-        const { toFake, toNotFake, fakeNodeBuiltins = false, now = realDate.now(), ...rest } = options ?? {}
+        const { toFake, toNotFake, fakeNodeBuiltins = false, now = realDate.now(), ...rest } = options ?? {};
 
-        if (toFake && toNotFake) throw new TypeError('toFake and toNotFake cannot be used together')
+        if (toFake && toNotFake) throw new TypeError('toFake and toNotFake cannot be used together');
 
         const timerConfig = toFake
           ? { ...rest, now, toFake }
@@ -56,14 +56,14 @@ export function createTimerApi() {
               ...rest,
               now,
               toNotFake: [...new Set<FakeMethod>(['nextTick', 'queueMicrotask', ...(toNotFake ?? [])])],
-            }
+            };
         // React and other libraries may schedule through node:timers rather than globals.
-        const installTimers = fakeNodeBuiltins ? install : withGlobal(new Proxy(globalThis, {})).install
+        const installTimers = fakeNodeBuiltins ? install : withGlobal(new Proxy(globalThis, {})).install;
 
-        timers = installTimers(timerConfig)
-        timersPatchNodeBuiltins = fakeNodeBuiltins
+        timers = installTimers(timerConfig);
+        timersPatchNodeBuiltins = fakeNodeBuiltins;
 
-        if (timersPatchNodeBuiltins) syncBuiltinESMExports()
+        if (timersPatchNodeBuiltins) syncBuiltinESMExports();
       }
     },
     /**
@@ -71,12 +71,12 @@ export function createTimerApi() {
      * @returns Nothing.
      */
     useRealTimers(): void {
-      timers?.uninstall()
-      timers = undefined
+      timers?.uninstall();
+      timers = undefined;
 
-      if (timersPatchNodeBuiltins) syncBuiltinESMExports()
+      if (timersPatchNodeBuiltins) syncBuiltinESMExports();
 
-      timersPatchNodeBuiltins = false
+      timersPatchNodeBuiltins = false;
     },
     /** Reports whether fake timers are currently installed. */
     isFakeTimers: () => timers !== undefined,
@@ -98,14 +98,14 @@ export function createTimerApi() {
      * @returns Nothing.
      */
     runAllTimers(): void {
-      clock().runAll()
+      clock().runAll();
     },
     /**
      * Runs all pending timers and awaits asynchronous timer callbacks.
      * @returns The Promise<void> produced by runAllTimersAsync.
      */
     async runAllTimersAsync(): Promise<void> {
-      await clock().runAllAsync()
+      await clock().runAllAsync();
     },
     /**
      * Advances the fake clock by a duration in milliseconds.
@@ -113,7 +113,7 @@ export function createTimerApi() {
      * @returns Nothing.
      */
     advanceTimersByTime(ms: number): void {
-      clock().tick(ms)
+      clock().tick(ms);
     },
     /**
      * Advances the fake clock and awaits asynchronous timer callbacks.
@@ -121,49 +121,49 @@ export function createTimerApi() {
      * @returns The Promise<void> produced by advanceTimersByTimeAsync.
      */
     async advanceTimersByTimeAsync(ms: number): Promise<void> {
-      await clock().tickAsync(ms)
+      await clock().tickAsync(ms);
     },
     /**
      * Runs the next pending timer.
      * @returns Nothing.
      */
     advanceTimersToNextTimer(): void {
-      clock().next()
+      clock().next();
     },
     /**
      * Runs the next pending timer and awaits asynchronous callbacks.
      * @returns The Promise<void> produced by advanceTimersToNextTimerAsync.
      */
     async advanceTimersToNextTimerAsync(): Promise<void> {
-      await clock().nextAsync()
+      await clock().nextAsync();
     },
     /**
      * Runs pending timers through the last currently scheduled timer.
      * @returns Nothing.
      */
     runOnlyPendingTimers(): void {
-      clock().runToLast()
+      clock().runToLast();
     },
     /**
      * Runs pending timers through the last scheduled timer and awaits async callbacks.
      * @returns The Promise<void> produced by runOnlyPendingTimersAsync.
      */
     async runOnlyPendingTimersAsync(): Promise<void> {
-      await clock().runToLastAsync()
+      await clock().runToLastAsync();
     },
     /**
      * Runs pending microtasks without advancing the clock.
      * @returns Nothing.
      */
     runAllTicks(): void {
-      clock().runMicrotasks()
+      clock().runMicrotasks();
     },
     /**
      * Clears pending timers and resets the fake clock.
      * @returns Nothing.
      */
     clearAllTimers(): void {
-      clock().reset()
+      clock().reset();
     },
-  }
+  };
 }

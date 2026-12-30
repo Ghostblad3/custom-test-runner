@@ -1,4 +1,4 @@
-import type { Entry } from './types.js'
+import type { Entry } from './types.js';
 
 /**
  * Builds the root-to-leaf entry chain used for filtering and inherited modes.
@@ -6,7 +6,7 @@ import type { Entry } from './types.js'
  * @returns Entries from the outermost named parent through `entry`.
  */
 export function lineage(entry: Entry): Entry[] {
-  return entry.parent?.name ? [...lineage(entry.parent), entry] : [entry]
+  return entry.parent?.name ? [...lineage(entry.parent), entry] : [entry];
 }
 
 /**
@@ -15,14 +15,14 @@ export function lineage(entry: Entry): Entry[] {
  * @returns A display name separated by ` > `.
  */
 export function fullName(entry: Entry): string {
-  const entries = lineage(entry)
-  const names: string[] = []
+  const entries = lineage(entry);
+  const names: string[] = [];
 
   for (let i = 0, n = entries.length; i < n; i++) {
-    const name = entries[i].name
+    const name = entries[i].name;
 
-    if (name) names.push(name)
+    if (name) names.push(name);
   }
 
-  return names.join(' > ')
+  return names.join(' > ');
 }

@@ -1,10 +1,10 @@
-import { cachedDataVersionTag } from 'node:v8'
-import { Script, type Context } from 'node:vm'
+import { cachedDataVersionTag } from 'node:v8';
+import { Script, type Context } from 'node:vm';
 
-const maxSourceUnits = 8 * 1024 * 1024
-const scripts = new Map<string, { code: string; signature: string; script: Script }>()
-let units = 0
-let version = cachedDataVersionTag()
+const maxSourceUnits = 8 * 1024 * 1024;
+const scripts = new Map<string, { code: string; signature: string; script: Script }>();
+let units = 0;
+let version = cachedDataVersionTag();
 
 /**
  * Compiles a transformed module in a VM context, reusing bounded cached scripts by ID.
@@ -20,42 +20,42 @@ export function compileModule(
   code: string,
   signature: string,
 ): (...args: unknown[]) => Promise<void> {
-  const tag = cachedDataVersionTag()
+  const tag = cachedDataVersionTag();
 
   if (tag !== version) {
-    scripts.clear()
-    units = 0
-    version = tag
+    scripts.clear();
+    units = 0;
+    version = tag;
   }
 
-  const cachedScript = scripts.get(id)
+  const cachedScript = scripts.get(id);
 
   if (cachedScript) {
-    scripts.delete(id)
+    scripts.delete(id);
 
     if (cachedScript.signature === signature && cachedScript.code === code) {
-      scripts.set(id, cachedScript)
+      scripts.set(id, cachedScript);
 
-      return cachedScript.script.runInContext(context)
+      return cachedScript.script.runInContext(context);
     }
 
-    units -= cachedScript.code.length
+    units -= cachedScript.code.length;
   }
 
   // Match AsyncFunction's two wrapper lines so Vite's inline maps keep their offsets.
-  const script = new Script(`(async function(${signature}\n) {\n"use strict";\n${code}\n})`, { filename: id })
+  const script = new Script(`(async function(${signature}\n) {\n"use strict";\n${code}\n})`, { filename: id });
 
   if (code.length <= maxSourceUnits) {
     while (scripts.size >= 512 || units + code.length > maxSourceUnits) {
-      const oldest = scripts.keys().next().value!
+      const oldest = scripts.keys().next().value!;
 
-      units -= scripts.get(oldest)!.code.length
-      scripts.delete(oldest)
+      units -= scripts.get(oldest)!.code.length;
+      scripts.delete(oldest);
     }
 
-    scripts.set(id, { code, signature, script })
-    units += code.length
+    scripts.set(id, { code, signature, script });
+    units += code.length;
   }
 
-  return script.runInContext(context)
+  return script.runInContext(context);
 }

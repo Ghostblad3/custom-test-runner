@@ -1,26 +1,26 @@
-import { equals } from '../assertion/equality.js'
-import type { FunctionLike, MockInstance } from './spy.js'
+import { equals } from '../assertion/equality.js';
+import type { FunctionLike, MockInstance } from './spy.js';
 
-type Action = (args: unknown[]) => unknown
-type Unmatched = 'throw' | 'passthrough' | ((...args: unknown[]) => unknown)
-type Limit = { times?: number }
+type Action = (args: unknown[]) => unknown;
+type Unmatched = 'throw' | 'passthrough' | ((...args: unknown[]) => unknown);
+type Limit = { times?: number };
 
 interface Behavior {
-  args: unknown[]
-  action: Action
-  limit: number
-  calls: number
+  args: unknown[];
+  action: Action;
+  limit: number;
+  calls: number;
 }
 
 interface Chain {
-  behaviors: Behavior[]
-  onUnmatched: Unmatched
-  generation: number
+  behaviors: Behavior[];
+  onUnmatched: Unmatched;
+  generation: number;
 }
 
-let conditions = new WeakMap<object, Chain[]>()
-let generation = 0
-const handles = new WeakMap<object, Chain>()
+let conditions = new WeakMap<object, Chain[]>();
+let generation = 0;
+const handles = new WeakMap<object, Chain>();
 
 /**
  * Clears registered conditional behaviors for one mock or resets all behavior generations.
@@ -29,12 +29,12 @@ const handles = new WeakMap<object, Chain>()
  */
 export function resetConditions(mock?: object) {
   if (mock) {
-    for (const chain of conditions.get(mock) ?? []) chain.behaviors.length = 0
+    for (const chain of conditions.get(mock) ?? []) chain.behaviors.length = 0;
 
-    conditions.delete(mock)
+    conditions.delete(mock);
   } else {
-    conditions = new WeakMap()
-    generation++
+    conditions = new WeakMap();
+    generation++;
   }
 }
 
@@ -46,31 +46,31 @@ export function resetConditions(mock?: object) {
  * @returns A thunk that runs the matching behavior, or `undefined` when no chain applies.
  */
 export function resolveBehavior(mock: object, receiver: unknown, args: unknown[]) {
-  const chains = conditions.get(mock)
+  const chains = conditions.get(mock);
 
-  if (!chains) return
+  if (!chains) return;
 
   for (let index = chains.length - 1; index >= 0; index--) {
-    const chain = chains[index]
+    const chain = chains[index];
 
     for (let step = chain.behaviors.length - 1; step >= 0; step--) {
-      const behavior = chain.behaviors[step]
+      const behavior = chain.behaviors[step];
 
       if (behavior.calls < behavior.limit && equals(behavior.args, args)) {
-        behavior.calls++
+        behavior.calls++;
 
-        return () => behavior.action(args)
+        return () => behavior.action(args);
       }
     }
 
     if (chain.onUnmatched === 'throw')
       return () => {
-        throw new Error('No matching vi.when behavior for this call')
-      }
+        throw new Error('No matching vi.when behavior for this call');
+      };
     if (typeof chain.onUnmatched === 'function') {
-      const handler = chain.onUnmatched
+      const handler = chain.onUnmatched;
 
-      return () => Reflect.apply(handler, receiver, args)
+      return () => Reflect.apply(handler, receiver, args);
     }
   }
 }
@@ -82,17 +82,17 @@ export function resolveBehavior(mock: object, receiver: unknown, args: unknown[]
  * @throws {TypeError} If `value` is not a chain handle.
  */
 export function mockExhausted(value: unknown) {
-  if (!value || typeof value !== 'object') throw new TypeError('Expected a vi.when chain')
+  if (!value || typeof value !== 'object') throw new TypeError('Expected a vi.when chain');
 
-  const chain = handles.get(value)
+  const chain = handles.get(value);
 
-  if (!chain) throw new TypeError('Expected a vi.when chain')
+  if (!chain) throw new TypeError('Expected a vi.when chain');
 
   return (
     chain.generation === generation &&
     chain.behaviors.length > 0 &&
     chain.behaviors.every((behavior) => behavior.calls >= (behavior.limit === Infinity ? 1 : behavior.limit))
-  )
+  );
 }
 
 /**
@@ -102,11 +102,11 @@ export function mockExhausted(value: unknown) {
  * @returns A chain handle with `calledWith` and result configuration methods.
  */
 export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { onUnmatched?: Unmatched } = {}) {
-  const chain: Chain = { behaviors: [], onUnmatched: options.onUnmatched ?? 'passthrough', generation }
-  const existing = conditions.get(mock) ?? []
+  const chain: Chain = { behaviors: [], onUnmatched: options.onUnmatched ?? 'passthrough', generation };
+  const existing = conditions.get(mock) ?? [];
 
-  existing.push(chain)
-  conditions.set(mock, existing)
+  existing.push(chain);
+  conditions.set(mock, existing);
 
   /**
    * Begins a behavior chain for the specified call arguments.
@@ -121,14 +121,14 @@ export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { o
      * @returns The chain handle for further configuration.
      */
     function add(action: Action, limit?: Limit) {
-      const times = limit?.times ?? Infinity
+      const times = limit?.times ?? Infinity;
 
       if (times !== Infinity && (!Number.isSafeInteger(times) || times < 1))
-        throw new RangeError('times must be a positive integer')
+        throw new RangeError('times must be a positive integer');
 
-      chain.behaviors.push({ args, action, limit: times, calls: 0 })
+      chain.behaviors.push({ args, action, limit: times, calls: 0 });
 
-      return handle
+      return handle;
     }
 
     const handle = {
@@ -154,7 +154,7 @@ export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { o
        */
       thenThrow: (error: unknown, limit?: Limit) =>
         add(() => {
-          throw error
+          throw error;
         }, limit),
       /**
        * then throw once.
@@ -164,7 +164,7 @@ export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { o
       thenThrowOnce: (error: unknown) =>
         add(
           () => {
-            throw error
+            throw error;
           },
           { times: 1 },
         ),
@@ -194,16 +194,16 @@ export function when<T extends FunctionLike>(mock: MockInstance<T>, options: { o
        * @returns Returns a value of type { calledWith: (...args: unknown[]) => any; thenReturn: (value: ReturnType<T>, limit?: Limit) => any; thenReturnOnce: (value: ReturnType<T>) => any; thenThrow: (error: unknown, limit?: Limit) => any; thenThrowOnce: (error: unknown) => any; thenResolve: (value: Awaited<ReturnType<T>>, limit?: Limit) => any; thenResolveOnce: (value: Awaited<ReturnType<T>>) => any; thenReject: (error: unknown, limit?: Limit) => any; thenRejectOnce: (error: unknown) => any; }.
        */
       thenRejectOnce: (error: unknown) => add(() => Promise.reject(error), { times: 1 }),
-    }
+    };
 
-    handles.set(handle, chain)
+    handles.set(handle, chain);
 
-    return handle
+    return handle;
   }
 
-  const handle = { calledWith }
+  const handle = { calledWith };
 
-  handles.set(handle, chain)
+  handles.set(handle, chain);
 
-  return handle
+  return handle;
 }

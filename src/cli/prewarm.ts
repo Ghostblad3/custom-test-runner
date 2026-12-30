@@ -1,20 +1,20 @@
-import { type Worker, Worker as ThreadWorker } from 'node:worker_threads'
-import type { Environment } from '../config.js'
-import { readFileSync } from 'node:fs'
-import { getCompileCacheDir } from 'node:module'
-import { resolve } from 'node:path'
-import { parseArgs } from 'node:util'
-import type { WorkerPrewarm } from '../runtime/protocol.js'
+import { type Worker, Worker as ThreadWorker } from 'node:worker_threads';
+import type { Environment } from '../config.js';
+import { readFileSync } from 'node:fs';
+import { getCompileCacheDir } from 'node:module';
+import { resolve } from 'node:path';
+import { parseArgs } from 'node:util';
+import type { WorkerPrewarm } from '../runtime/protocol.js';
 
-const configNames = ['custom-test-runner.config', 'vite.config']
-const extensions = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs']
-const domEnvironments = ['jsdom', 'happy-dom'] as const
+const configNames = ['custom-test-runner.config', 'vite.config'];
+const extensions = ['ts', 'mts', 'cts', 'js', 'mjs', 'cjs'];
+const domEnvironments = ['jsdom', 'happy-dom'] as const;
 
 export interface PrewarmedWorker {
   /** Hands the worker to its first user, or returns undefined if it already failed. */
-  take(): Worker | undefined
+  take(): Worker | undefined;
   /** Stops the worker if nobody took it. */
-  discard(): Promise<void>
+  discard(): Promise<void>;
 }
 
 /**
@@ -24,20 +24,20 @@ export interface PrewarmedWorker {
  * @returns The Worker produced by spawnWorker.
  */
 export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
-  const cache = getCompileCacheDir()
+  const cache = getCompileCacheDir();
 
   // Externals are loaded by Node's own resolver, which only offers the `development` export condition when asked.
   // Vitest runs in development mode, so packages such as @emotion/sheet must get their development builds too.
   // Without it, emotion picks its production build, which writes CSS with insertRule and leaves style text empty.
-  const execArgv = [...process.execArgv]
-  if (process.env.NODE_ENV !== 'production') execArgv.push('--conditions=development')
-  if (vm) execArgv.push('--experimental-vm-modules', '--experimental-import-meta-resolve')
+  const execArgv = [...process.execArgv];
+  if (process.env.NODE_ENV !== 'production') execArgv.push('--conditions=development');
+  if (vm) execArgv.push('--experimental-vm-modules', '--experimental-import-meta-resolve');
 
   return new ThreadWorker(new URL('../worker.js', import.meta.url), {
     workerData: prewarm,
     execArgv,
     env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,
-  })
+  });
 }
 
 /**
@@ -55,43 +55,43 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
       environment: { type: 'string' },
       help: { type: 'boolean', short: 'h' },
     },
-  })
+  });
 
-  if (values.help) return undefined
+  if (values.help) return undefined;
 
-  const root = resolve(typeof values.root === 'string' ? values.root : process.cwd())
-  let environment = typeof values.environment === 'string' ? values.environment : undefined
+  const root = resolve(typeof values.root === 'string' ? values.root : process.cwd());
+  let environment = typeof values.environment === 'string' ? values.environment : undefined;
 
   {
-    const candidates = typeof values.config === 'string' ? [resolve(root, values.config)] : []
+    const candidates = typeof values.config === 'string' ? [resolve(root, values.config)] : [];
 
     if (typeof values.config !== 'string') {
       for (let i = 0, n = configNames.length; i < n; i++) {
-        const name = configNames[i]
+        const name = configNames[i];
 
         for (let j = 0, m = extensions.length; j < m; j++) {
-          candidates.push(resolve(root, `${name}.${extensions[j]}`))
+          candidates.push(resolve(root, `${name}.${extensions[j]}`));
         }
       }
     }
 
     for (let i = 0, n = candidates.length; i < n; i++) {
-      const path = candidates[i]
-      let text: string
+      const path = candidates[i];
+      let text: string;
 
       try {
-        text = readFileSync(path, 'utf8')
+        text = readFileSync(path, 'utf8');
       } catch {
-        continue
+        continue;
       }
 
-      environment ??= /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1]
+      environment ??= /\benvironment\s*:\s*['"](jsdom|happy-dom)['"]/.exec(text)?.[1];
 
-      break
+      break;
     }
   }
 
-  return domEnvironments.includes(environment as never) ? { root, environment: environment as Environment } : undefined
+  return domEnvironments.includes(environment as never) ? { root, environment: environment as Environment } : undefined;
 }
 
 /**
@@ -101,36 +101,36 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
  * @returns The PrewarmedWorker | undefined produced by startPrewarm.
  */
 export function startPrewarm(args: string[]): PrewarmedWorker | undefined {
-  const guess = guessEnvironment(args)
+  const guess = guessEnvironment(args);
 
-  if (!guess) return undefined
+  if (!guess) return undefined;
 
-  let worker: Worker | undefined = spawnWorker(guess)
-  let alive = true
+  let worker: Worker | undefined = spawnWorker(guess);
+  let alive = true;
 
   worker.on('error', () => {
-    alive = false
-  })
+    alive = false;
+  });
   worker.on('exit', () => {
-    alive = false
-  })
+    alive = false;
+  });
 
   return {
     take() {
-      const taken = alive ? worker : undefined
+      const taken = alive ? worker : undefined;
 
       // An exited prewarm worker has no useful result; terminate it without blocking this synchronous handoff.
-      if (!taken) void worker?.terminate()
+      if (!taken) void worker?.terminate();
 
-      worker = undefined
+      worker = undefined;
 
-      return taken
+      return taken;
     },
     async discard() {
-      const unused = worker
+      const unused = worker;
 
-      worker = undefined
-      await unused?.terminate()
+      worker = undefined;
+      await unused?.terminate();
     },
-  }
+  };
 }

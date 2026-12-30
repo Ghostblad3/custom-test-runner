@@ -1,4 +1,4 @@
-import upstream from '../../vue-core/vitest.config.ts'
+import upstream from '../../vue-core/vitest.config.ts';
 
 export default {
   define: upstream.define,
@@ -9,4 +9,4 @@ export default {
     setupFiles: upstream.test.setupFiles,
     vitestAlias: true,
   },
-}
+};

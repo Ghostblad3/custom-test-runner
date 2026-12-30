@@ -1,7 +1,7 @@
-import type { InlineConfig } from 'vite'
-import { fileURLToPath } from 'node:url'
+import type { InlineConfig } from 'vite';
+import { fileURLToPath } from 'node:url';
 
-const runtimePath = fileURLToPath(new URL('../index.js', import.meta.url)).replaceAll('\\', '/')
+const runtimePath = fileURLToPath(new URL('../index.js', import.meta.url)).replaceAll('\\', '/');
 
 /**
  * Builds Vite's runner-specific SSR, middleware, and optional alias settings.
@@ -33,20 +33,20 @@ export function createViteOverrides(root: string, vitestAlias: boolean, noExtern
              * @returns The value returned by this function ({ resolve: { conditions: string[] | undefined; externalConditions: string[] | undefined; }; } | undefined).
              */
             configEnvironment(name, { resolve }) {
-              if (name !== 'ssr') return
+              if (name !== 'ssr') return;
 
-              const conditions = resolve?.conditions
-              const externalConditions = resolve?.externalConditions
+              const conditions = resolve?.conditions;
+              const externalConditions = resolve?.externalConditions;
 
               return {
                 resolve: {
                   conditions: conditions && !conditions.includes('node') ? ['node'] : undefined,
                   externalConditions: externalConditions && !externalConditions.includes('node') ? ['node'] : undefined,
                 },
-              }
+              };
             },
           },
         ]
       : [],
-  }
+  };
 }
