@@ -2,8 +2,7 @@ import { glob } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import picomatch from 'picomatch';
 
-const defaultInclude = ['**/*.{test,spec}.{js,jsx,ts,tsx,mjs,mts,cjs,cts}'];
-const defaultExclude = ['**/node_modules/**', '**/.git/**', '**/dist/**', '**/coverage/**'];
+import { defaultExclude, defaultInclude } from './constants.js';
 
 /**
  * Finds and sorts test paths after applying include, exclude, and positional filters.

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createContext, Script } from 'node:vm';
-import { compileModule } from '../dist/vm-compiler.js';
+import { compileModule } from '../dist/runtime/vm-compiler.js';
 
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -361,7 +361,7 @@ test('bounds live isolated workers and gives every worker exactly one file', asy
         threads.Worker = class extends threads.Worker {
           constructor(filename, options) {
             super(filename, options)
-            if (filename.href !== ${JSON.stringify(new URL('../dist/worker.js', import.meta.url).href)}) return
+            if (filename.href !== ${JSON.stringify(new URL('../dist/runtime/worker.js', import.meta.url).href)}) return
             const files = []
             runs.push(files)
             peak = Math.max(peak, ++live)

@@ -1,20 +1,19 @@
-export { assert, expect, should } from './assertion.js';
-export type { Matchers } from './assertion.js';
+export { assert, expect, should } from './assertion/expect.js';
+export type { Matchers } from './assertion/expect.js';
 export { expectTypeOf } from 'expect-type';
 export type { Mock, Mocked, MockedClass, MockedFunction, MockedObject, MockInstance } from './vi/spy.js';
+export { it, test } from './runner/test-api.js';
 export {
   afterAll,
   afterEach,
   beforeAll,
   beforeEach,
   describe,
-  it,
   onTestFinished,
   suiteApi as suite,
-  test,
-} from './runner.js';
-export type { TestContext, TestOptions } from './runner.js';
-export { vi, vitest } from './vi.js';
+} from './runner/suite-api.js';
+export type { TestContext, TestOptions } from './runner/types.js';
+export { vi, vitest } from './vi/api.js';
 
 /**
  * Checks a value's TypeScript type at compile time without adding runtime work.

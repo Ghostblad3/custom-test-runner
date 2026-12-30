@@ -1,15 +1,15 @@
-import type { createRuntime } from './runtime/file-runtime.js';
-import type { WorkerOptions } from './runtime/protocol.js';
+import type { createRuntime } from './file-runtime.js';
+import type { WorkerOptions } from './protocol.js';
 import { readFileSync } from 'node:fs';
 import { Module as CommonJsModule, createRequire, isBuiltin } from 'node:module';
 import { dirname, extname } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { types } from 'node:util';
 import { constants, createContext, Script, SyntheticModule, type Module } from 'node:vm';
-import * as environment from './runtime/environment.js';
-import { virtualModules } from './modules/commonjs-mocks.js';
+import * as environment from './environment.js';
+import { virtualModules } from '../modules/commonjs-mocks.js';
 import { compileModule } from './vm-compiler.js';
-import { compileCommonJsScript, dynamicImportScope, isEsmFile } from './runtime/vm-commonjs.js';
+import { compileCommonJsScript, dynamicImportScope, isEsmFile } from './vm-commonjs.js';
 import * as vite from 'vite/module-runner';
 
 type Namespace = Record<string, unknown>;
@@ -22,9 +22,9 @@ interface EsmEntry {
   evaluation?: Promise<void>;
 }
 
-const runtime = new URL('./runtime/file-runtime.js', import.meta.url).href;
-const api = new URL('./index.js', import.meta.url).href;
-const dom = new URL('./runtime/environment.js', import.meta.url).href;
+const runtime = new URL('./file-runtime.js', import.meta.url).href;
+const api = new URL('../index.js', import.meta.url).href;
+const dom = new URL('./environment.js', import.meta.url).href;
 const viteRunner = import.meta.resolve('vite/module-runner');
 const rolldownUtils = import.meta.resolve('rolldown/utils');
 const hostRequire = createRequire(import.meta.url);
@@ -438,17 +438,14 @@ function patchRegExp() {
  * files share globals and modules, as they do outside a VM, but none of it runs on the worker's own globals.
  * @param options Settings that control this operation.
  * @param request Callback used to request module information from the parent.
- * @returns The value returned by this function (Promise<{ run: (file: string) => Promise<import("./runner.js").TestResult[]>; close: () => Promise<void>; }>).
+ * @returns The value returned by this function (Promise<{ run: (file: string) => Promise<import("../runner/types.js").TestResult[]>; close: () => Promise<void>; }>).
  */
 export async function createSharedRuntime(options: WorkerOptions, request: Parameters<typeof createRuntime>[1]) {
   if (options.vmNative) patchRegExp();
 
   const { load, importEntry, compile } = createVmRegistry(options);
   const instance = await dynamicImportScope.run(load, async () => {
-    const { createRuntime } = (await importEntry(
-      runtime,
-      import.meta.url,
-    )) as typeof import('./runtime/file-runtime.js');
+    const { createRuntime } = (await importEntry(runtime, import.meta.url)) as typeof import('./file-runtime.js');
 
     return createRuntime(structuredClone(options), request, compile);
   });
@@ -457,7 +454,7 @@ export async function createSharedRuntime(options: WorkerOptions, request: Param
     /**
      * run.
      * @param file Test or configuration file path being processed.
-     * @returns Returns a value of type Promise<import("./runner.js").TestResult[]>.
+     * @returns Returns a value of type Promise<import("../runner/types.js").TestResult[]>.
      */
     run: (file: string) => dynamicImportScope.run(load, () => instance.run(file)),
     close: () => dynamicImportScope.run(load, () => instance.close()),

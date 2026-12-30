@@ -1,10 +1,14 @@
 import type { WorkerOptions } from './protocol.js';
-import { type TestResult, errorText, runCollected, withCollection, within } from '../runner.js';
+import type { TestResult } from '../runner/types.js';
+import { errorText } from '../runner/error-format.js';
+import { runCollected } from '../runner/execution.js';
+import { withCollection } from '../runner/collection.js';
+import { within } from '../runner/timeout.js';
 import { registerHooks } from 'node:module';
 import { setupEnvironment } from './environment.js';
 import * as api from '../index.js';
 import { createModuleLoader } from '../modules/loader.js';
-import { configureSnapshots, saveSnapshots } from '../snapshots.js';
+import { configureSnapshots, saveSnapshots } from '../snapshots/manager.js';
 
 const realImmediate = globalThis.setImmediate;
 

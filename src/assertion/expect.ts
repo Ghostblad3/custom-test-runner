@@ -1,9 +1,9 @@
 import { assert, Assertion, expect as chaiExpect, should, util } from 'chai';
-import { assertionApi, hasMatcher, invokeMatcher } from './assertion/runtime.js';
-import { assertions } from './runner.js';
-import { addSnapshotSerializer } from './snapshots.js';
-import { waitForResult } from './vi.js';
-import { chaiSpies, type BoundMatchers } from './assertion/matchers.js';
+import { assertionApi, hasMatcher, invokeMatcher } from './runtime.js';
+import { assertions } from '../runner/context.js';
+import { addSnapshotSerializer } from '../snapshots/manager.js';
+import { waitForResult } from '../vi/api.js';
+import { chaiSpies, type BoundMatchers } from './matchers.js';
 
 type Bound<R> = { [K in keyof BoundMatchers]: (...args: Parameters<BoundMatchers[K]>) => R };
 export interface Matchers<R extends void | Promise<void> = void> extends Bound<R> {}

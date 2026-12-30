@@ -66,7 +66,7 @@ const hasCode = (value: FetchResult): value is Extract<FetchResult, { code: stri
  * @param options Settings that control this operation.
  * @param rewriteHoists Function that rewrites mock hoists in source text.
  * @param prewarmed Already started worker available for reuse.
- * @returns The value returned by this function ({ environment: import("../config.js").Environment; run(file: string): Promise<{ kind: "result"; results: import("../runner.js").TestResult[]; reusable: boolean; }>; close(): Promise<void>; }).
+ * @returns The value returned by this function ({ environment: import("../config.js").Environment; run(file: string): Promise<{ kind: "result"; results: import("../runner/types.js").TestResult[]; reusable: boolean; }>; close(): Promise<void>; }).
  */
 export function createFileWorker(
   environment: DevEnvironment,
@@ -387,7 +387,7 @@ export function createFileWorker(
     /**
      * run.
      * @param file Test or configuration file path being processed.
-     * @returns The value returned by this function (Promise<{ kind: "result"; results: import("../runner.js").TestResult[]; reusable: boolean; }>).
+     * @returns The value returned by this function (Promise<{ kind: "result"; results: import("../runner/types.js").TestResult[]; reusable: boolean; }>).
      */
     async run(file: string) {
       const result = await send({ kind: 'run', file });

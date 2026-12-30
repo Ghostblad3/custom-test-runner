@@ -33,7 +33,7 @@ export function spawnWorker(prewarm?: WorkerPrewarm, vm = false): Worker {
   if (process.env.NODE_ENV !== 'production') execArgv.push('--conditions=development');
   if (vm) execArgv.push('--experimental-vm-modules', '--experimental-import-meta-resolve');
 
-  return new ThreadWorker(new URL('../worker.js', import.meta.url), {
+  return new ThreadWorker(new URL('../runtime/worker.js', import.meta.url), {
     workerData: prewarm,
     execArgv,
     env: cache ? { ...process.env, NODE_COMPILE_CACHE: cache } : undefined,

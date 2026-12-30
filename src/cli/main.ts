@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { createServer, mergeConfig } from 'vite';
 import { loadConfig, isEnvironment, positiveInt } from './config.js';
-import { discoverTestFiles, resolveSetupFiles } from './files.js';
+import { discoverTestFiles, resolveSetupFiles } from './discovery.js';
 import { runTestFiles } from './execution.js';
 import { reportResults } from './report.js';
 import { createViteOverrides } from './vite.js';

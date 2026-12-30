@@ -2,8 +2,8 @@ import { Assertion, util } from 'chai';
 import { assertionApi, invokeMatcher } from './runtime.js';
 import type { coreMatchers } from './core.js';
 import { mockExhausted } from '../vi/conditions.js';
-import { snapshotMatchers } from '../snapshots.js';
-import { resolvedResults } from '../vi.js';
+import { snapshotMatchers } from '../snapshots/manager.js';
+import { resolvedResults } from '../vi/api.js';
 
 interface MockState {
   mock: { invocationCallOrder: number[]; calls: unknown[][] };

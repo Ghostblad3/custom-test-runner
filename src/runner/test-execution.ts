@@ -1,11 +1,12 @@
 import { assertionApi, assertionErrors } from '../assertion/runtime.js';
-import { vi } from '../vi.js';
-import { snapshotCheckpoint } from '../snapshots.js';
+import { vi } from '../vi/api.js';
+import { snapshotCheckpoint } from '../snapshots/manager.js';
 import { assertions } from './context.js';
 import { fullName } from './names.js';
 import type { AssertionContext, Hook, Suite, Task, TestContext, TestResult } from './types.js';
 import type { RunOptions } from './run-options.js';
-import { errorText, within } from './utils.js';
+import { errorText } from './error-format.js';
+import { within } from './timeout.js';
 import { onTestFinished } from './suite-api.js';
 
 const realSetImmediate = globalThis.setImmediate;
