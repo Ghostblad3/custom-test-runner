@@ -63,10 +63,17 @@ function guessEnvironment(args: string[]): { root: string; environment: Environm
   let environment = typeof values.environment === 'string' ? values.environment : undefined
 
   {
-    const candidates =
-      typeof values.config === 'string'
-        ? [resolve(root, values.config)]
-        : configNames.flatMap((name) => extensions.map((extension) => resolve(root, `${name}.${extension}`)))
+    const candidates = typeof values.config === 'string' ? [resolve(root, values.config)] : []
+
+    if (typeof values.config !== 'string') {
+      for (let i = 0, n = configNames.length; i < n; i++) {
+        const name = configNames[i]
+
+        for (let j = 0, m = extensions.length; j < m; j++) {
+          candidates.push(resolve(root, `${name}.${extensions[j]}`))
+        }
+      }
+    }
 
     for (let i = 0, n = candidates.length; i < n; i++) {
       const path = candidates[i]

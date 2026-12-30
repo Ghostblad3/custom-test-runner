@@ -15,8 +15,14 @@ export function lineage(entry: Entry): Entry[] {
  * @returns A display name separated by ` > `.
  */
 export function fullName(entry: Entry): string {
-  return lineage(entry)
-    .map((node) => node.name)
-    .filter(Boolean)
-    .join(' > ')
+  const entries = lineage(entry)
+  const names: string[] = []
+
+  for (let i = 0, n = entries.length; i < n; i++) {
+    const name = entries[i].name
+
+    if (name) names.push(name)
+  }
+
+  return names.join(' > ')
 }
