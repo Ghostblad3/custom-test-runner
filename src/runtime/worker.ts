@@ -1,18 +1,12 @@
 import type { FetchResult } from 'vite/module-runner';
-import type {
-  ParentMessage,
-  WorkerCommand,
-  WorkerCompletion,
-  WorkerOptions,
-  WorkerPrewarm,
-} from './runtime/protocol.js';
-import type { createRuntime } from './runtime/file-runtime.js';
+import type { ParentMessage, WorkerCommand, WorkerCompletion, WorkerOptions, WorkerPrewarm } from './protocol.js';
+import type { createRuntime } from './file-runtime.js';
 import { writeSync } from 'node:fs';
 import { flushCompileCache } from 'node:module';
 import { parentPort, workerData } from 'node:worker_threads';
-import { preloadEnvironment } from './runtime/environment.js';
-import { errorText } from './runner.js';
-import { resolveKey } from './modules/resolve-key.js';
+import { preloadEnvironment } from './environment.js';
+import { errorText } from '../runner/error-format.js';
+import { resolveKey } from '../modules/resolve-key.js';
 
 if (!parentPort) throw new Error('Test worker requires a parent port');
 
@@ -156,7 +150,7 @@ async function serve(): Promise<WorkerCompletion> {
   const options = await initialized;
   const runtime = options.vm
     ? await (await import('./vm.js')).createSharedRuntime(options, request)
-    : await (await import('./runtime/file-runtime.js')).createRuntime(options, request);
+    : await (await import('./file-runtime.js')).createRuntime(options, request);
 
   try {
     while (true) {

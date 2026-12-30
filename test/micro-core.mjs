@@ -7,9 +7,13 @@ import { performance } from 'node:perf_hooks';
 import { pathToFileURL } from 'node:url';
 
 const dist = (path) => pathToFileURL(new URL(`../dist/${path}`, import.meta.url).pathname).href;
-const { withCollection, runCollected, test, describe, assertions } = await import(dist('runner.js'));
-const { expect } = await import(dist('assertion.js'));
-const { vi } = await import(dist('vi.js'));
+const { withCollection } = await import(dist('runner/collection.js'));
+const { runCollected } = await import(dist('runner/execution.js'));
+const { test } = await import(dist('runner/test-api.js'));
+const { describe } = await import(dist('runner/suite-api.js'));
+const { assertions } = await import(dist('runner/context.js'));
+const { expect } = await import(dist('assertion/expect.js'));
+const { vi } = await import(dist('vi/api.js'));
 const { createHoistTransform } = await import(dist('modules/hoists.js'));
 const { updateInline } = await import(dist('snapshots/inline.js'));
 

@@ -12,6 +12,23 @@ This repository implements a TypeScript and ESM test runner for Node and React p
 - `benchmarks/` and `react-experimental-benchmarks/` contain performance workloads and reports.
 - `README.md`, `VITEST-COMPATIBILITY.md`, and `FUNCTION-CALLS.md` describe usage, compatibility, and internal call paths.
 
+### Source structure
+
+Keep the top level of `src/` small. It holds the package entry point (`index.ts`), CLI entry point (`cli.ts`), public configuration (`config.ts`), and global type declarations (`globals.ts`). Put implementation code in the relevant domain folder:
+
+- `assertion/`: assertion APIs, matcher execution, equality, and matcher implementations.
+- `cli/`: command configuration, discovery, execution, reporting, and worker coordination.
+- `modules/`: module loading, resolution, mock discovery, and mock transformations.
+- `runner/`: test and suite APIs, collection, execution, runner state, and runner-specific types and helpers.
+- `runtime/`: per-file runtime, environments, worker entry point and protocol, and VM implementation.
+- `snapshots/`: snapshot management, inline updates, and legacy snapshot handling.
+- `vi/`: mocking and spy APIs, timers, and related compatibility utilities.
+- `api-spec/`: the API specification.
+
+Place new code beside the domain it serves, adding nested folders when they clarify a cohesive responsibility. Use descriptive file names; group shared domain constants or types in `constants.ts` or `types.ts` when that improves clarity, and give helpers specific names rather than collecting unrelated code in a generic `utils.ts`. Import directly from the defining module instead of adding barrel files. Keep `src/index.ts` as the public package entry point.
+
+Runtime state is shared across the bundled entry modules. When moving a module or changing imports, update `rolldown.config.mjs` as needed so runtime imports and the public entry point continue to use the same instances. Preserve the package exports and CLI output paths, and update tests and documentation that reference moved files.
+
 ## Development
 
 - Use the repository's pinned package manager: `pnpm` (see `package.json`).

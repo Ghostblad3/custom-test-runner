@@ -1,4 +1,4 @@
-import { type MockEntry, automock } from '../vi.js';
+import { type MockEntry, automock } from '../vi/api.js';
 import { randomUUID } from 'node:crypto';
 import { createRequire, isBuiltin, registerHooks } from 'node:module';
 import { dirname, resolve } from 'node:path';

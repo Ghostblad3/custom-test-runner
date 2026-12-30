@@ -26,7 +26,7 @@
     }
   },
   "scripts": {
-    "build": "tsrs --fast && rolldown src/index.ts src/runner.ts src/vi.ts src/assertion.ts src/snapshots.ts --platform node --format esm --external rolldown/utils --dir dist --chunkFileNames shared-[name].js",
+    "build": "tsrs --fast && rolldown -c",
     "typecheck": "tsrs --fast --noEmit",
     "test": "pnpm build && node --test test/*.test.mjs",
     "test:frontend": "node scripts/run-frontend-dev.mjs",

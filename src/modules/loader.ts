@@ -20,7 +20,7 @@ import { dirname, resolve as resolvePath } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCommonJsMocks } from './commonjs-mocks.js';
 import { createManualMockFinder } from './manual-mocks.js';
-import { attachModuleMocks, automock, type MockEntry } from '../vi.js';
+import { attachModuleMocks, automock, type MockEntry } from '../vi/api.js';
 
 type Module = Record<string, unknown>;
 type Resolve = (id: string, importer: string) => Promise<string>;

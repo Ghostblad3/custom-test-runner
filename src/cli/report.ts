@@ -1,4 +1,4 @@
-import type { TestResult } from '../runner.js';
+import type { TestResult } from '../runner/types.js';
 import { relative } from 'node:path';
 
 /**

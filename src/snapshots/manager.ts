@@ -3,10 +3,10 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { format, plugins, type Plugin } from '@vitest/pretty-format';
-import { assertions } from './runner/context.js';
-import type { MatcherContext } from './assertion/runtime.js';
-import { updateInline, type InlineEdit } from './snapshots/inline.js';
-import { parseLegacySnapshots } from './snapshots/legacy.js';
+import { assertions } from '../runner/context.js';
+import type { MatcherContext } from '../assertion/runtime.js';
+import { updateInline, type InlineEdit } from './inline.js';
+import { parseLegacySnapshots } from './legacy.js';
 
 interface SnapshotState {
   file: string;

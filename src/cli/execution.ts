@@ -1,6 +1,6 @@
 import type { ViteDevServer } from 'vite';
 import type { Environment, TestConfig } from '../config.js';
-import type { TestResult } from '../runner.js';
+import type { TestResult } from '../runner/types.js';
 import { readFile } from 'node:fs/promises';
 import { basename, join, relative } from 'node:path';
 import { buildDomBundle, findDomBundle } from '../runtime/dom-bundle.js';

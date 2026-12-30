@@ -15,9 +15,12 @@ await setupEnvironment({ root, environment });
 // Both of these need the DOM globals to exist at import time.
 const React = (await import('react')).default;
 const { render, screen, fireEvent, cleanup, within: scoped } = await import('@testing-library/react');
-const { withCollection, runCollected, test, describe, beforeEach } = await import(dist('runner.js'));
-const { expect } = await import(dist('assertion.js'));
-const { vi } = await import(dist('vi.js'));
+const { withCollection } = await import(dist('runner/collection.js'));
+const { runCollected } = await import(dist('runner/execution.js'));
+const { test } = await import(dist('runner/test-api.js'));
+const { describe, beforeEach } = await import(dist('runner/suite-api.js'));
+const { expect } = await import(dist('assertion/expect.js'));
+const { vi } = await import(dist('vi/api.js'));
 
 const h = React.createElement;
 const runOptions = { testTimeout: 5000, hookTimeout: 5000, restoreMocks: false, clearMocks: false };
